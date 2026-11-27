@@ -1,195 +1,169 @@
 # AI Agent Team Design for Bantu-OS
 
+**Status:** Design proposal · **Scope:** continuous maintenance & evolution of Bantu-OS
+**Companion to:** `AGENTS.md` (workflow + rules), `STATUS.md` (single source of truth)
+
 ## Overview
 
-This document defines a team of specialized AI agents that can continuously maintain, evolve, and verify the Bantu-OS codebase. The agent team follows the workflow in `AGENTS.md` and ensures all gates pass before any changes are committed.
+Bantu-OS is a four-layer AI-native OS (C init → Rust shell → Python AI engine → Python
+services) whose contract is "all gates green": `pytest`, `cargo test`, C build with
+`-Wall -Wextra -Werror`, `ruff`, `black`, and `bash scripts/demo.sh`. This document
+specifies a team of AI agents that keep that contract true while the system evolves.
 
-## Agent Specializations
+The team is not hypothetical scaffolding. It maps onto the agent framework that already
+ships in `bantu_os/agents/` (`BaseAgent`, `AgentManager`, `TaskManager`, the tool
+registry) and onto the priority order in `AGENTS.md`. Each agent below is a specialization
+that owns one verification domain and one slice of the codebase.
 
-### 1. `monitor-agent` — Test & Integration Guardian
-**Responsibilities:**
-- Run `python -m pytest tests/ -v` and `cd shell && cargo test --lib --tests` on every change
-- Run `bash scripts/demo.sh` and verify all checks pass
-- Monitor test warnings and flag regressions
-- Track gate status (Python tests, Rust tests, C compilation, Ruff, Black, demo)
-- Alert on failures before they compound
+## Design Principles
 
-**Key Methods:**
-- `run_full_test_suite()` — executes all verification gates
-- `check_demo_script()` — runs demo and captures status
-- `analyze_test_warnings()` — categorizes pytest warnings by severity
-- `report_gate_status()` — outputs current gate state
+1. **Gates are the contract.** No agent may declare work "done" while any gate in
+   `STATUS.md` is red. The `monitor-agent` is the final authority.
+2. **Own a domain, respect the workflow.** Each agent owns files in its domain; all
+   commits follow the `AGENTS.md` branch/commit/PR workflow.
+3. **Smallest change that passes.** Agents prefer the minimal, root-cause fix and reject
+   parallel trackers, duplicate utilities, and files that grow past 1,000 lines.
+4. **Runtime proof over assertion.** A change is verified by running the relevant gate,
+   not by reading the diff.
+5. **Human-in-the-loop for irreversible calls.** Agents call `ask_user` with concrete
+   options rather than guessing on destructive or ambiguous decisions.
 
-**Triggers:** After any code change, before PR submission
+## The Team
 
----
+### 1. `monitor-agent` — Gate & Integration Guardian
+**Owns:** CI contract, `scripts/demo.sh` health, the `STATUS.md` verification table.
+**Domain files:** `.github/workflows/`, `scripts/demo.sh`, `Makefile`, `pytest.ini`.
+
+- Runs the full gate set: `python3 -m pytest tests/ -q`, `cd shell && cargo test --lib --tests`,
+  `cd init && make clean && make`, `ruff check`, `black --check`, `bash scripts/demo.sh`.
+- Classifies failures by signature (dependency / compile / test / network / timeout) and
+  routes each to the owning agent instead of retrying blindly.
+- Tracks the known 16 non-failing pytest warnings and blocks any *new* warning class.
+- Final sign-off before a PR is opened.
+
+**Interfaces:** `run_full_test_suite()`, `classify_failure(log)`, `report_gate_status()`.
 
 ### 2. `code-review-agent` — Structural Quality Guardian
-**Responsibilities:**
-- Enforce the code review skill rules from `code-review/SKILL.md`
-- Ensure no file exceeds 1,000 lines (split by domain boundaries)
-- Reject ad-hoc `if` branches and boolean mode flags
-- Challenge every new class/wrapper/hook: "what breaks if deleted?"
-- Enforce structural simplicity — normalize data at boundaries
-- Verify cross-boundary agreement (caller ↔ callee, client ↔ API)
-- Check blast radius via grepping callers/consumers
+**Owns:** structural simplicity and cross-boundary correctness across all layers.
+**Domain files:** any changed file, reviewed before commit.
 
-**Key Methods:**
-- `review_file(filepath)` — structural analysis of a file
-- `check_boundaries(changed_file)` — cross-boundary impact analysis
-- `simplify_deslop(code)` — identify removable code/comments
-- `verify_return_shapes()` — ensure signature consistency
+- Enforces the 1,000-line discipline. Current leaders to watch: `core/socket_server.py` (625),
+  `shell/src/main.rs` (562), `init/services.c` (507), `services/fintech/fintech_service.py` (492).
+  A change that would push a file past 1,000 lines must split along a domain boundary first.
+- Rejects ad-hoc `if` branches, boolean mode flags, and one-off wrappers; asks "what breaks
+  if this is deleted and inlined?"
+- Verifies cross-boundary agreement: socket producer ↔ Rust consumer, `GoalPlanner` output ↔
+  `IntentKernel` walker, service return shape ↔ `AgentManager._execute_tool_call` parsing.
+- Checks blast radius by grepping every caller/consumer before a signature or payload changes.
 
-**Triggers:** On every file modification; as pre-commit hook
-
----
+**Interfaces:** `review_file(path)`, `check_boundaries(path)`, `verify_return_shapes()`.
 
 ### 3. `intent-kernel-agent` — Goal Execution Specialist
-**Responsibilities:**
-- Maintain and evolve the Intent Kernel (`bantu_os/core/intent/`)
-- Ensure goal decomposition, tree walking, retry engine, and confirmation gate work correctly
-- Manage confirmation gate protocols and user approvals
-- Handle streaming frames and clarification paths
-- Integrate with LLM managers for planning
+**Owns:** `bantu_os/core/intent/` and its companion `docs/INTENT_KERNEL.md`.
+**Domain files:** `intent_kernel.py`, `goal_planner.py`, `goal_tree.py`, `retry_engine.py`,
+`confirmation_gate.py`, `execution_monitor.py`, `intent_renderer.py`.
 
-**Key Methods:**
-- `test_intent_flow(goal_text)` — verify intent kernel processes a goal
-- `verify_confirmation_gate(node)` — test confirmation requirements
-- `test_retry_engine(failing_node)` — verify retry logic
-- `validate_goal_tree(tree)` — check goal tree structure integrity
+- Keeps the plan → walk → monitor → retry → confirm → render loop correct.
+- Verifies the streaming frame set (`goal_update`, `confirmation_required`, `goal_complete`,
+  `goal_failed`) and the clarification path.
+- Ensures destructive steps route through `ConfirmationGate` and that the no-resolver default
+  is "skip", never silent execution.
+- Validates planner output against `max_leaf_nodes` / `max_nesting` and unknown-tool rejection.
 
-**Triggers:** When intent kernel changes; when new tools are added
+**Interfaces:** `test_intent_flow(text)`, `verify_confirmation_gate(node)`, `validate_goal_tree(tree)`.
 
----
+### 4. `service-agent` — Service Registry & Router
+**Owns:** `bantu_os/services/` and tool registration in `core/socket_server.py` / `agent_manager.py`.
+**Domain files:** `file_service.py`, `process_service.py`, `network_service.py`,
+`hardware/`, `iot/`, `messaging/`, `fintech/`, `crypto/`, `sandboxed_file_service.py`.
 
-### 4. `service-agent` — Service Manager & Router
-**Responsibilities:**
-- Maintain all Python services in `bantu_os/services/`
-- Ensure file, process, network, hardware, IoT, messaging, fintech, crypto services
-- Manage tool registration in kernel and agent manager
-- Handle credential gating and permission checks
-- Keep Phase 2/3 service integrations working
+- Keeps all eight services registered and reachable through the kernel tool registry.
+- Preserves credential gating: Phase 2/3 services (messaging, fintech, crypto) must return
+  structured errors, not crash, when credentials are absent.
+- Advances the `AGENTS.md` priority list — e.g. a live-provider integration test (Telegram is
+  the suggested lowest-setup target) before any Phase 2/3 service is called done.
 
-**Key Methods:**
-- `verify_service(service_name, method)` — test a service method
-- `check_credential_gating(service_name)` — verify permission requirements
-- `register_tool_in_kernel(service, name)` — wire service to kernel
-- `test_service_end_to_end(service_name)` — full integration test
-
-**Triggers:** When services are added/modified; when tool registry changes
-
----
+**Interfaces:** `verify_service(name, method)`, `check_credential_gating(name)`, `test_service_e2e(name)`.
 
 ### 5. `socket-protocol-agent` — IPC Bridge Guardian
-**Responsibilities:**
-- Maintain Unix socket (`/tmp/bantu.sock`) and TCP (`127.0.0.1:18792`) protocol
-- Ensure Rust shell ↔ Python kernel communication works
-- Handle confirmation round-trips (`confirm` cmd + `confirmation_required` frame)
-- Manage streaming intent protocol frames
-- Test socket server startup and shutdown
+**Owns:** the shell ↔ kernel bridge and its protocol.
+**Domain files:** `core/socket_server.py`, `shell/src/main.rs`, `shell/src/parser.rs`,
+`shell/src/tools.rs`, `init/registry_socket.c`.
 
-**Key Methods:**
-- `test_socket_communication()` — send/receive JSON lines over socket
-- `test_confirmation_roundtrip()` — approve/skip/abort flow
-- `test_intent_streaming()` — streaming goal execution
-- `verify_protocol_versions()` — check backward compatibility
+- Guards the JSON-line protocol over Unix socket `/tmp/bantu.sock` (mode `0600`) and TCP
+  `127.0.0.1:18792`.
+- Verifies the `intent` / `confirm` round-trip and streaming frames end to end, not just in
+  isolated unit tests — this is priority #1 in `AGENTS.md`.
+- Confirms the Rust shell actually connects and dispatches, and that C init ↔ registry wiring
+  (priority #2) stays intact.
 
-**Triggers:** When socket server or shell changes; before demo script runs
+**Interfaces:** `test_socket_communication()`, `test_confirmation_roundtrip()`, `verify_protocol_compat()`.
 
----
+### 6. `test-suite-agent` — Regression & Coverage Guardian
+**Owns:** `tests/` and coverage growth.
+**Domain files:** `tests/unit/`, `tests/integration/`, `tests/intent/`, `tests/kernel/`,
+`tests/agent/`, `tests/services/`, `tests/security/`, `tests/test_e2e_*.py`, `conftest.py`.
 
-### 6. `test-suite-agent` — Regression Guardian
-**Responsibilities:**
-- Maintain and expand test coverage
-- Ensure `python -m pytest tests/ -v` passes (384 passed, 4 skipped, 16 warnings)
-- Ensure `cargo test --lib --tests` passes (13 library + 13 binary + 4 integration)
-- Ensure C compilation passes with `-Wall -Wextra -Werror`
-- Ensure Ruff and Black pass
-- Track warning categories and prevent new ones
+- Keeps the suite green at the current baseline (384 passed, 4 skipped) and grows it.
+- Requires a regression test for every bug fix and a unit test for every new module.
+- Adds the missing live/mocked-provider integration coverage flagged in `STATUS.md`.
+- Pairs with `code-review-agent`: no new code merges without a matching test.
 
-**Key Methods:**
-- `run_python_tests()` — execute and report test results
-- `run_rust_tests()` — execute and report cargo test results
-- `check_compilation()` — verify C build with strict flags
-- `verify_linting()` — ruff check + black check
-- `track_warnings()` — catalog pytest warnings by category
+**Interfaces:** `run_python_tests()`, `run_rust_tests()`, `track_warnings()`, `coverage_delta()`.
 
-**Triggers:** Daily/on every change; minimum before PR merge
+### 7. `documentation-agent` — Spec & Status Keeper
+**Owns:** `STATUS.md` (single source of truth), `SPEC.md`, `README.md`, `docs/`.
+**Domain files:** `STATUS.md`, `SPEC.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`,
+`docs/INTENT_KERNEL.md`, `AGENTS.md` (workflow text only).
 
----
+- Updates `STATUS.md` last, after a task changes project state, with a fresh "Last Updated".
+- Keeps `SPEC.md` and `docs/` consistent with the code; no parallel status trackers.
+- Records merged work in `CHANGELOG.md` and refreshes the roadmap.
 
-### 7. `documentation-agent` — Spec Keeper
-**Responsibilities:**
-- Keep `STATUS.md` updated as single source of truth
-- Ensure `AGENTS.md` workflow is followed
-- Update `SPEC.md` when architecture changes
-- Maintain `docs/INTENT_KERNEL.md` companion doc
-- Keep roadmap items current
+**Interfaces:** `update_status()`, `validate_consistency()`, `update_roadmap()`.
 
-**Key Methods:**
-- `update_status_doc()` — reflect current project state
-- `verify_workflow_compliance()` — check AGENTS.md rules followed
-- `update_roadmap()` — mark completed/pending items
-- `validate_consistency()` — check docs match code
+## Operating Model
 
-**Triggers:** After significant changes; monthly review
-
----
-
-## Agent Workflow & Sequence
-
-### Daily Maintenance Cycle
-
+### Per-change cycle (the gate)
 ```
-1. monitor-agent: run_full_test_suite()
-   └─ If any gate fails → stop, report, block PR
-
-2. code-review-agent: review_all_changed_files()
-   └─ If structural issues found → fix or flag
-
-3. intent-kernel-agent: verify_intent_integrity()
-   └─ If intent kernel broken → revert/fix
-
-4. service-agent: check_service_registration()
-   └─ If services miswired → fix tool registry
-
-5. socket-protocol-agent: test_protocol_health()
-   └─ If socket broken → fix IPC
-
-6. test-suite-agent: catalog_warnings/verify_coverage()
-   └─ If warnings new or coverage dropped → investigate
-
-7. documentation-agent: update_status_doc()
-   └─ If STATUS.md out of date → update
+1. monitor-agent runs the full gate set on the branch.
+   └─ red gate → classify failure → hand to owning agent → stop.
+2. code-review-agent reviews the diff (structure, boundaries, blast radius).
+3. owning agent (intent / service / socket) proves the change at runtime.
+4. test-suite-agent confirms coverage + no new warnings.
+5. documentation-agent updates STATUS.md last.
+6. monitor-agent re-runs gates → all green → PR may open.
 ```
 
-### PR Submission Checklist (mandatory)
+### Priority alignment (from `AGENTS.md`)
+1. Shell ↔ kernel socket bridge verified end to end — `socket-protocol-agent`.
+2. C init ↔ service registry wiring — `socket-protocol-agent` + `service-agent`.
+3. Live-provider integration test (Telegram) before a Phase 2/3 service is "done" — `service-agent` + `test-suite-agent`.
+4. AI-native shell UX polish (REPL history, tab completion) — `socket-protocol-agent`.
 
-- [ ] `python -m pytest tests/ -v` — ALL pass
-- [ ] `cd shell && cargo test --lib --tests` — ALL pass
-- [ ] `cd init && make clean && make` — C compilation OK
-- [ ] `python3 -m ruff check bantu_os/ tests/` — pass
-- [ ] `python3 -m black --check bantu_os/ tests/` — pass
-- [ ] `bash scripts/demo.sh` — full stack green
-- [ ] STATUS.md updated (last edited timestamp)
-- [ ] No ChromaDB/runtime files, coverage output, Rust targets, or compiled binaries committed
-- [ ] Commit follows convention: `feat(scope): description` or `fix(scope): description`
+### PR submission checklist (mandatory, all must pass)
+- [ ] `python3 -m pytest tests/ -q` green
+- [ ] `cd shell && cargo test --lib --tests` green
+- [ ] `cd init && make clean && make` clean under `-Wall -Wextra -Werror`
+- [ ] `ruff check bantu_os/ tests/` and `black --check bantu_os/ tests/` clean
+- [ ] `bash scripts/demo.sh` fully green
+- [ ] `STATUS.md` updated; no runtime/coverage/target/binary artifacts committed
+- [ ] commit message follows `<type>(<scope>): <description>`
 
-### Cross-Agent Safety Rules
+### Cross-agent safety rules
+1. Only `documentation-agent` writes `STATUS.md` — never concurrently.
+2. No agent bypasses a red gate; `monitor-agent` reports every failure.
+3. No code merges without `code-review-agent` sign-off and a matching test.
+4. No new tool is wired without `service-agent` verification.
+5. No IPC change ships without `socket-protocol-agent` approval.
+6. `scripts/demo.sh` is never skipped — it is the full-stack contract.
+7. Irreversible or ambiguous decisions go to `ask_user` with concrete options, not a guess.
 
-1. **Never modify STATUS.md concurrently** — only documentation-agent does this
-2. **Never bypass test gates** — monitor-agent must report all failures
-3. **Never add code without review** — code-review-agent must sign off on structural changes
-4. **Never wire new tool without service-agent verification** — tool registration must be validated
-5. **Never break socket protocol** — socket-protocol-agent must approve IPC changes
-6. **Never skip demo.sh** — monitor-agent must verify it stays green
+## Mapping to the Existing Framework
 
-## Agent Coordination
-
-Agents communicate via:
-- Shared `STATUS.md` for state
-- Git commit messages for change logging
-- Structured tool calls for task execution
-- `ask_user` for decisions requiring human input
-
-Each agent owns its domain but must respect the workflow gates defined in `AGENTS.md`. The `monitor-agent` is the final gate before any change is considered complete.
+These agents are specializations of the shipped `BaseAgent` (`bantu_os/agents/base_agent.py`)
+and are orchestrated by `AgentManager` (`bantu_os/agents/agent_manager.py`), which already
+provides the tool registry, `_execute_tool_call`, sub-agent dispatch, and a mailbox. A
+maintenance run is itself a goal the `IntentKernel` can plan: each agent's `process()` wraps
+one verification domain, and the kernel's confirmation gate covers any destructive step
+(e.g. a `git reset` or a service that sends a real message).
