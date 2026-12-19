@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any, Dict, List, Optional
 
+from bantu_os.agents.tools.web_search import web_search
 from bantu_os.core.kernel.llm_manager import LLMManager
 from bantu_os.core.kernel.providers.base import ChatMessage, GenerateResult
+from bantu_os.services.messaging.messaging_service import MessagingService
 
 from .tools.schema import BUILTIN_TOOLS, Tool
+
+_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_PHONE_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 
 
 # ------------------------------------------------------------------
@@ -49,12 +55,47 @@ def _run_command(command: str) -> Dict[str, Any]:
 
 
 async def _search_web(query: str, time_range: str = "anytime") -> Dict[str, Any]:
-    """Placeholder web search — replace with real search client."""
-    return {"query": query, "time_range": time_range, "results": []}
+    """Search the web using the repo's web_search tool.
+
+    The underlying search provider has no time-range filter, so anything other
+    than 'anytime' fails explicitly instead of being silently ignored.
+    """
+    if time_range != "anytime":
+        raise NotImplementedError(
+            f"search_web time_range={time_range!r} is not implemented; "
+            "only 'anytime' is supported."
+        )
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("query must be a non-empty string")
+    results = await asyncio.to_thread(web_search, query)
+    return {"query": query, "time_range": time_range, "results": results}
 
 
-def _send_message(recipient: str, body: str) -> Dict[str, Any]:
-    return {"recipient": recipient, "body": body, "sent": True}
+async def _send_message(recipient: str, body: str) -> Dict[str, Any]:
+    """Send a message via the repo's MessagingService.
+
+    Recipient routing: email addresses go to SMTP, E.164 phone numbers go to
+    SMS (Twilio), and anything else is treated as a Telegram chat id,
+    '@username', or 'me'. Missing provider credentials raise EnvironmentError.
+    """
+    if not isinstance(recipient, str) or not recipient.strip():
+        raise ValueError("recipient must be a non-empty string")
+    if not isinstance(body, str) or not body.strip():
+        raise ValueError("body must be a non-empty string")
+
+    service = MessagingService()
+    if _EMAIL_RE.fullmatch(recipient):
+        result = await service.messaging_send_email(
+            to=recipient, subject="Bantu-OS message", body=body
+        )
+        channel = "email"
+    elif _PHONE_RE.fullmatch(recipient):
+        result = await service.messaging_send_sms(to=recipient, body=body)
+        channel = "sms"
+    else:
+        result = await service.messaging_send_telegram(chat_id=recipient, text=body)
+        channel = "telegram"
+    return {"channel": channel, "recipient": recipient, "sent": True, "result": result}
 
 
 BUILTIN_HANDLERS: Dict[str, Any] = {

@@ -7,10 +7,13 @@ Works alongside the Rust shell REPL as the AI brain.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import logging
 import signal
 from dataclasses import dataclass, field
 from typing import Optional
+
+from bantu_os.core.kernel import Kernel
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -27,10 +30,18 @@ class AIAgent:
 
 
 class AIService:
-    def __init__(self) -> None:
+    def __init__(self, kernel: Optional[Kernel] = None) -> None:
         self.agents: dict[str, AIAgent] = {}
         self.active_agent: Optional[AIAgent] = None
         self._running = False
+        self._kernel = kernel
+
+    @property
+    def kernel(self) -> Kernel:
+        """Lazily construct the kernel so the service can be built without a key."""
+        if self._kernel is None:
+            self._kernel = Kernel()
+        return self._kernel
 
     def register_agent(
         self, name: str, system_prompt: str, tools: Optional[list] = None
@@ -46,6 +57,10 @@ class AIService:
         return False
 
     async def invoke(self, prompt: str, agent_name: Optional[str] = None) -> str:
+        """Send a prompt to the kernel's active LLM and return its response.
+
+        Provider errors (including a missing API key) propagate to the caller.
+        """
         agent = (
             self.agents.get(agent_name or "")
             or self.active_agent
@@ -53,10 +68,24 @@ class AIService:
         )
         logger.info(f"[{agent.name}] IN: {prompt[:80]}...")
 
-        response = f"[Bantu-OS AI] Processed: {prompt[:60]}..."
+        response = await self.kernel.process_input(
+            prompt, system_prompt=agent.system_prompt
+        )
 
-        logger.info(f"[{agent.name}] OUT: {response[:80]}...")
+        logger.info(f"[{agent.name}] OUT: {str(response)[:80]}...")
         return response
+
+    def chat(self, prompt: str, agent_name: Optional[str] = None) -> str:
+        """Synchronous wrapper around invoke() for the threaded CLI server."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.invoke(prompt, agent_name))
+
+        # Called from inside a running event loop: run on a dedicated thread.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(asyncio.run, self.invoke(prompt, agent_name))
+            return future.result()
 
     def shutdown(self) -> None:
         self._running = False
