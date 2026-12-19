@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
-from bantu_os.ai.engine import BUILTIN_HANDLERS, AIEngine
+from bantu_os.ai import engine as engine_module
+from bantu_os.ai.engine import BUILTIN_HANDLERS, AIEngine, _search_web, _send_message
 from bantu_os.ai.tools.schema import BUILTIN_TOOLS, Tool, ToolParam
 
 
@@ -124,9 +127,74 @@ class TestBuiltinHandlers:
         assert result["returncode"] == 0
         assert "hello" in result["stdout"]
 
-    def test_send_message(self):
-        result = BUILTIN_HANDLERS["send_message"](recipient="test", body="hi")
-        assert result["sent"] is True
+    def test_send_message_fails_without_credentials(self, monkeypatch):
+        for var in (
+            "SMTP_USERNAME",
+            "SMTP_PASSWORD",
+            "TWILIO_ACCOUNT_SID",
+            "TWILIO_AUTH_TOKEN",
+            "TWILIO_FROM_NUMBER",
+            "TELEGRAM_BOT_TOKEN",
+        ):
+            monkeypatch.delenv(var, raising=False)
+
+        with pytest.raises(EnvironmentError, match="SMTP"):
+            asyncio.run(
+                BUILTIN_HANDLERS["send_message"](recipient="a@b.com", body="hi")
+            )
+        with pytest.raises(EnvironmentError, match="TELEGRAM"):
+            asyncio.run(
+                BUILTIN_HANDLERS["send_message"](recipient="@channel", body="hi")
+            )
+
+    def test_send_message_routes_by_recipient(self, monkeypatch):
+        calls = []
+
+        class FakeMessagingService:
+            async def messaging_send_email(self, to, subject, body):
+                calls.append(("email", to, body))
+                return {"message_id": "1"}
+
+            async def messaging_send_sms(self, to, body):
+                calls.append(("sms", to, body))
+                return {"sid": "sid-1"}
+
+            async def messaging_send_telegram(self, chat_id, text):
+                calls.append(("telegram", chat_id, text))
+                return {"message_id": 1}
+
+        monkeypatch.setattr(engine_module, "MessagingService", FakeMessagingService)
+
+        email_result = asyncio.run(_send_message("a@b.com", "email body"))
+        sms_result = asyncio.run(_send_message("+14155550100", "sms body"))
+        tg_result = asyncio.run(_send_message("@channel", "tg body"))
+
+        assert email_result["channel"] == "email"
+        assert email_result["sent"] is True
+        assert sms_result["channel"] == "sms"
+        assert sms_result["sent"] is True
+        assert tg_result["channel"] == "telegram"
+        assert tg_result["sent"] is True
+        assert calls == [
+            ("email", "a@b.com", "email body"),
+            ("sms", "+14155550100", "sms body"),
+            ("telegram", "@channel", "tg body"),
+        ]
+
+
+class TestSearchWeb:
+    def test_search_web_delegates_to_tool(self, monkeypatch):
+        monkeypatch.setattr(
+            engine_module, "web_search", lambda query: f"result for {query}"
+        )
+        result = asyncio.run(_search_web("bantu"))
+        assert result["query"] == "bantu"
+        assert result["time_range"] == "anytime"
+        assert result["results"] == "result for bantu"
+
+    def test_search_web_rejects_unsupported_time_range(self):
+        with pytest.raises(NotImplementedError, match="time_range"):
+            asyncio.run(_search_web("bantu", time_range="day"))
 
 
 # ------------------------------------------------------------------

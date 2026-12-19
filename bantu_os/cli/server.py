@@ -70,7 +70,14 @@ class CLIServer:
         cmd = request.get("cmd")
         if cmd == "ai":
             text = request.get("text", "")
-            result = self.ai_service.chat(text)
+            if not text:
+                return {"ok": False, "error": "text is required"}
+            if self.ai_service is None:
+                self.ai_service = AIService(kernel=self.kernel)
+            try:
+                result = self.ai_service.chat(text)
+            except Exception as e:
+                return {"ok": False, "error": str(e)}
             return {"ok": True, "result": result}
         elif cmd == "status":
             return {
