@@ -72,3 +72,47 @@ async def test_intent_kernel_fails_goal_when_tool_returns_error():
 
     assert result["type"] == "goal_failed"
     assert "kaboom" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_intent_kernel_default_planner_uses_kernel_llm():
+    """IntentKernel with no explicit planner plans through kernel.llm."""
+    from bantu_os.core.kernel.llm_manager import LLMManager
+    from bantu_os.core.kernel.providers.base import GenerateResult
+
+    plan = (
+        '{"root_goal":"deploy project","steps":[{"id":"1","text":"say ok",'
+        '"tool":"echo","params":{},"requires":[],"destructive":false,'
+        '"children":[]}]}'
+    )
+
+    class StubProvider:
+        api_key = "sk-test"
+
+        def __init__(self):
+            self.calls = 0
+
+        async def generate(self, messages, temperature=0.7, **kwargs):
+            self.calls += 1
+            return GenerateResult(text=plan)
+
+    class FakeKernel:
+        def __init__(self, llm):
+            self.llm = llm
+            self.memory = None
+            self.memory_top_k = 3
+
+    provider = StubProvider()
+    llm = LLMManager()
+    llm.models["default"] = provider
+    llm.active_model = "default"
+
+    agent = AgentManager(kernel=FakeKernel(llm))
+    agent.register_tool("echo", lambda **kwargs: "ok")
+    kernel = IntentKernel(agent_manager=agent)
+
+    result = await kernel.receive("deploy project")
+
+    assert provider.calls == 1
+    assert kernel.planner.llm_manager is llm
+    assert result["type"] == "goal_complete"

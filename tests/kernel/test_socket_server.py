@@ -594,3 +594,11 @@ async def test_cli_provider_options_reach_kernel(socket_path, monkeypatch):
         "model": "gpt-4o-mini",
         "api_key": "sk-test",
     }
+
+
+@pytest.mark.asyncio
+async def test_intent_kernel_planner_uses_session_kernel_llm():
+    """The protocol's intent kernel is wired to the session kernel's LLMManager."""
+    proto = ShellProtocol(None, asyncio.get_running_loop())
+
+    assert proto.intent_kernel.planner.llm_manager is proto.kernel.llm
