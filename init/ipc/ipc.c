@@ -12,7 +12,7 @@
 
 static int ipc_make_fifo(const char* path) {
     unlink(path);
-    if (mkfifo(path, 0666) < 0) {
+    if (mkfifo(path, 0600) < 0) {
         return BANTU_ERR_IPC_FAILED;
     }
     return BANTU_OK;

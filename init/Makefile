@@ -10,13 +10,14 @@ INIT_BINARY = bantu-init
 
 all: $(INIT_BINARY)
 
-$(INIT_BINARY): init.c services.c services.h registry_socket.c registry_socket.h
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ init.c services.c registry_socket.c
+$(INIT_BINARY): init.c services.c services.h registry_socket.c registry_socket.h ipc/ipc.c ipc/ipc.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ init.c services.c registry_socket.c ipc/ipc.c
 	@echo \"Built: $@\"
 
 test:
 	$(MAKE) -C tests clean all
 	./tests/test_services
+	./tests/test_ipc
 	$(MAKE) -C tests clean
 
 clean:
