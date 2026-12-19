@@ -35,6 +35,7 @@ Protocol:
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import hmac
 import inspect
@@ -90,7 +91,28 @@ except ImportError:
     _HARDWARE_AVAILABLE = False
 
 
-def make_kernel(session: Optional[UserSession] = None) -> Kernel:
+def _kernel_kwargs(
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+) -> dict[str, str]:
+    """Kernel keyword arguments for the options that were actually set."""
+    kwargs: dict[str, str] = {}
+    if provider:
+        kwargs["provider"] = provider
+    if model:
+        kwargs["provider_model"] = model
+    if api_key:
+        kwargs["api_key"] = api_key
+    return kwargs
+
+
+def make_kernel(
+    session: Optional[UserSession] = None,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+) -> Kernel:
     """
     Build a Kernel with all services registered as tools.
 
@@ -98,8 +120,10 @@ def make_kernel(session: Optional[UserSession] = None) -> Kernel:
     instantiates a fresh service object with the caller's kwargs.
 
     If a session is provided, the Kernel gets session-aware memory injected.
+
+    `provider`, `model` and `api_key` override the settings defaults when set.
     """
-    kernel = Kernel(tools={})
+    kernel = Kernel(tools={}, **_kernel_kwargs(provider, model, api_key))
 
     kernel.register_tool("file", FileService)
     kernel.register_tool("process", ProcessService)
@@ -141,8 +165,13 @@ def make_kernel(session: Optional[UserSession] = None) -> Kernel:
     return kernel
 
 
-def make_agent_manager(session: Optional[UserSession] = None) -> AgentManager:
-    kernel = make_kernel(session)
+def make_agent_manager(
+    session: Optional[UserSession] = None,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+) -> AgentManager:
+    kernel = make_kernel(session, **_kernel_kwargs(provider, model, api_key))
     agent = AgentManager(kernel=kernel)
     for name, fn in {
         "file": FileService,
@@ -187,6 +216,9 @@ class ShellProtocol(asyncio.Protocol):
         "session_id",
         "session_token",
         "_session_tokens",
+        "_provider",
+        "_model",
+        "_api_key",
         "_kernel",
         "_session",
         "_agent_manager",
@@ -200,6 +232,9 @@ class ShellProtocol(asyncio.Protocol):
         session_manager: SessionManager,
         loop: asyncio.AbstractEventLoop,
         session_tokens: Optional[dict[str, str]] = None,
+        provider: Optional[str] = None,
+        model: Optional[str] = None,
+        api_key: Optional[str] = None,
     ) -> None:
         self.session_manager = session_manager
         self.loop = loop
@@ -211,6 +246,10 @@ class ShellProtocol(asyncio.Protocol):
         self._session_tokens: dict[str, str] = (
             session_tokens if session_tokens is not None else {}
         )
+        # LLM provider options from the server CLI (None = settings defaults)
+        self._provider = provider
+        self._model = model
+        self._api_key = api_key
         self._kernel: Optional[Kernel] = None
         self._session: Optional[UserSession] = None
         self._agent_manager: Optional[AgentManager] = None
@@ -218,16 +257,27 @@ class ShellProtocol(asyncio.Protocol):
         # step_id -> asyncio.Future[str] that the next `confirm` cmd will resolve.
         self._pending_confirmations: dict[str, asyncio.Future] = {}
 
+    def _llm_kwargs(self) -> dict[str, str]:
+        """Provider options this connection's kernels are built with."""
+        options = {
+            "provider": self._provider,
+            "model": self._model,
+            "api_key": self._api_key,
+        }
+        return {name: value for name, value in options.items() if value}
+
     @property
     def kernel(self) -> Kernel:
         if self._kernel is None:
-            self._kernel = make_kernel(self._session)
+            self._kernel = make_kernel(self._session, **self._llm_kwargs())
         return self._kernel
 
     @property
     def agent_manager(self) -> AgentManager:
         if self._agent_manager is None:
-            self._agent_manager = make_agent_manager(self._session)
+            self._agent_manager = make_agent_manager(
+                self._session, **self._llm_kwargs()
+            )
         return self._agent_manager
 
     @property
@@ -288,7 +338,7 @@ class ShellProtocol(asyncio.Protocol):
         """Kernel bound to `session`, reusing this connection's when it is ours."""
         if session is not None and session is self._session:
             return self.kernel
-        return make_kernel(session)
+        return make_kernel(session, **self._llm_kwargs())
 
     def data_received(self, data: bytes) -> None:
         self.buffer.extend(data)
@@ -693,7 +743,14 @@ class SocketServer:
         unix_path: str | None = None,
         tcp_host: str = "127.0.0.1",
         tcp_port: int | None = None,
+        provider: str | None = None,
+        model: str | None = None,
+        api_key: str | None = None,
     ) -> None:
+        self.provider = provider
+        self.model = model
+        # An explicit key wins; otherwise fall back to a provider env var.
+        self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY") or None
         self.unix_path = unix_path or os.environ.get(
             "BANTU_SOCK_PATH", "/tmp/bantu.sock"
         )
@@ -725,7 +782,14 @@ class SocketServer:
         loop = asyncio.get_running_loop()
 
         def factory() -> ShellProtocol:
-            return ShellProtocol(self.session_manager, loop, self._session_tokens)
+            return ShellProtocol(
+                self.session_manager,
+                loop,
+                self._session_tokens,
+                provider=self.provider,
+                model=self.model,
+                api_key=self.api_key,
+            )
 
         return factory
 
@@ -803,8 +867,40 @@ class SocketServer:
         print("Shell bridge stopped.", flush=True)
 
 
-async def main() -> None:
-    server = SocketServer()
+def parse_cli_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    """Parse the socket server's command-line options."""
+    parser = argparse.ArgumentParser(description="Bantu-OS socket server")
+    parser.add_argument(
+        "--socket",
+        default=None,
+        help="Unix socket path (default: $BANTU_SOCK_PATH or /tmp/bantu.sock)",
+    )
+    parser.add_argument(
+        "--provider",
+        default=None,
+        help="LLM provider: openrouter or openai (default: openrouter)",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        help="Model name for the provider (default: from settings)",
+    )
+    parser.add_argument(
+        "--api-key",
+        default=None,
+        help="Provider API key (default: $OPENROUTER_API_KEY or settings)",
+    )
+    return parser.parse_args(argv)
+
+
+async def main(argv: Optional[list[str]] = None) -> None:
+    args = parse_cli_args(argv)
+    server = SocketServer(
+        unix_path=args.socket,
+        provider=args.provider,
+        model=args.model,
+        api_key=args.api_key,
+    )
     try:
         await server.run()
     except KeyboardInterrupt:
