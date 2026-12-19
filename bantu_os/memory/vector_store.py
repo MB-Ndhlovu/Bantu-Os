@@ -59,6 +59,9 @@ class VectorDBStore(VectorStore):
     def delete(self, record_id: str) -> bool:
         return self.db.delete(record_id)
 
+    def clear(self) -> None:
+        self.db.vectors.clear()
+
 
 # ── ChromaDB adapter ──────────────────────────────────────────────────────────
 

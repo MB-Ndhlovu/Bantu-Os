@@ -80,3 +80,9 @@ class Memory:
             raise RuntimeError("Embeddings provider not configured for Memory")
         vec = (await self.embeddings.embed([query]))[0]
         return self.store.search(query_vector=vec.astype(np.float32), top_k=top_k)
+
+    def clear(self) -> None:
+        """Drop every memory held in this instance's store."""
+        clear = getattr(self.store, "clear", None)
+        if callable(clear):
+            clear()

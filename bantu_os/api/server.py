@@ -41,32 +41,49 @@ logger = logging.getLogger(__name__)
 # ─── Kernel bridge ────────────────────────────────────────────────────────────
 
 SOCKET_PATH = "/tmp/bantu.sock"
-ADMIN_SOCK = "/tmp/bantu-admin.sock"
+
+
+def _socket_path() -> str:
+    """Kernel socket path; BANTU_SOCK_PATH overrides the default."""
+    return os.environ.get("BANTU_SOCK_PATH") or SOCKET_PATH
 
 
 async def _socket_request(payload: dict, timeout: float = 30.0) -> dict:
-    """Send JSON request to kernel socket, return parsed response."""
+    """Send one JSON request to the kernel socket and return the parsed reply.
 
-    async def do_request(sock_path: str) -> dict:
+    The API talks only to the kernel socket. The admin socket belongs to the
+    service manager and speaks a different protocol, so there is no fallback:
+    when the kernel socket is unavailable the caller gets an explicit error.
+    """
+    sock_path = _socket_path()
+    try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_unix_connection(sock_path), timeout=5.0
         )
-        try:
-            await writer.write((json.dumps(payload) + "\n").encode())
-            await writer.drain()
-            response = await asyncio.wait_for(reader.readline(), timeout=timeout)
-            return json.loads(response.decode())
-        finally:
-            writer.close()
-            await writer.wait_closed()
+    except Exception as e:
+        return {"ok": False, "error": f"Kernel socket unavailable: {e}"}
 
     try:
-        return await do_request(SOCKET_PATH)
-    except Exception:
+        writer.write((json.dumps(payload) + "\n").encode())
+        await writer.drain()
+        line = await asyncio.wait_for(reader.readline(), timeout=timeout)
+    except asyncio.TimeoutError:
+        return {"ok": False, "error": "Kernel request timed out"}
+    except Exception as e:
+        return {"ok": False, "error": f"Kernel request failed: {e}"}
+    finally:
+        writer.close()
         try:
-            return await do_request(ADMIN_SOCK)
-        except Exception as e:
-            return {"ok": False, "error": f"Socket unavailable: {e}"}
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+    if not line:
+        return {"ok": False, "error": "Kernel closed the connection"}
+    try:
+        return json.loads(line.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError as e:
+        return {"ok": False, "error": f"Invalid response from kernel: {e}"}
 
 
 # ─── Auth middleware ───────────────────────────────────────────────────────────
@@ -127,6 +144,34 @@ def _json_error(status: int, message: str) -> web.Response:
     )
 
 
+# ─── Session ownership ─────────────────────────────────────────────────────────
+#
+# A session belongs to the API key that created it. The kernel issues a
+# per-session token at login; the API keeps that token server-side next to the
+# owning key_id, so a caller can only reach sessions its own key created (an
+# "admin" tier key may reach any session).
+
+
+def _caller_key_id(request: web.Request) -> str:
+    return str(request.get("key_info", {}).get("key_id") or "")
+
+
+def _caller_is_admin(request: web.Request) -> bool:
+    return request.get("key_info", {}).get("tier") == "admin"
+
+
+def _authorize_session(
+    request: web.Request, session_id: str
+) -> tuple[Optional[str], Optional[web.Response]]:
+    """Return (session_token, None) when the caller may act on the session."""
+    record = request.app["sessions"].get(session_id)
+    if record is None:
+        return None, _json_error(404, "Session not found")
+    if record["key_id"] != _caller_key_id(request) and not _caller_is_admin(request):
+        return None, _json_error(403, "Session belongs to another API key")
+    return record["token"], None
+
+
 # ─── Routes ───────────────────────────────────────────────────────────────────
 
 
@@ -175,9 +220,16 @@ async def ai_chat(request: web.Request) -> web.Response:
     if not text:
         return _json_error(400, "'text' field required")
 
+    session_token = None
+    if session_id:
+        session_token, error = _authorize_session(request, session_id)
+        if error is not None:
+            return error
+
     kernel_req: Dict[str, Any] = {"cmd": "ai", "text": text}
     if session_id:
         kernel_req["session_id"] = session_id
+        kernel_req["session_token"] = session_token
     if system_prompt:
         kernel_req["system_prompt"] = system_prompt
     if temperature != 0.7:
@@ -197,48 +249,87 @@ async def ai_chat(request: web.Request) -> web.Response:
 
 
 async def session_list(request: web.Request) -> web.Response:
-    """GET /api/sessions — list active sessions."""
-    req = {"cmd": "admin_list_sessions"}
-    result = await _socket_request(req, timeout=10.0)
-    if result.get("ok"):
-        return _json({"sessions": result.get("result", {}).get("sessions", [])})
-    return _json_error(500, result.get("error", "Failed to list sessions"))
+    """GET /api/sessions — list sessions the caller's key may see."""
+    result = await _socket_request({"cmd": "admin_list_sessions"}, timeout=10.0)
+    if not result.get("ok"):
+        return _json_error(500, result.get("error", "Failed to list sessions"))
+    sessions = result.get("result", {}).get("sessions", [])
+    if not _caller_is_admin(request):
+        key_id = _caller_key_id(request)
+        owned = request.app["sessions"]
+        sessions = [
+            s
+            for s in sessions
+            if owned.get(s.get("session_id"), {}).get("key_id") == key_id
+        ]
+    return _json({"sessions": sessions})
 
 
 async def session_create(request: web.Request) -> web.Response:
     """POST /api/sessions — create a new session."""
     body = await request.json()
     username = body.get("username", f"user_{secrets.token_hex(4)}")
-    req = {"cmd": "login", "username": username}
-    result = await _socket_request(req, timeout=10.0)
-    if result.get("ok"):
-        return _json(
-            {
-                "ok": True,
-                "session_id": result.get("result", {}).get("session_id"),
-                "username": username,
-            },
-            status=201,
-        )
-    return _json_error(500, result.get("error", "Failed to create session"))
+    result = await _socket_request({"cmd": "login", "username": username}, timeout=10.0)
+    if not result.get("ok"):
+        return _json_error(500, result.get("error", "Failed to create session"))
+
+    session_id = result.get("session_id")
+    session_token = result.get("session_token")
+    if not session_id or not session_token:
+        return _json_error(500, "Kernel did not return a session token")
+
+    existing = request.app["sessions"].get(session_id)
+    if existing is not None and existing["key_id"] != _caller_key_id(request):
+        return _json_error(409, "Session is owned by another API key")
+
+    request.app["sessions"][session_id] = {
+        "key_id": _caller_key_id(request),
+        "token": session_token,
+    }
+    return _json(
+        {
+            "ok": True,
+            "session_id": session_id,
+            "username": result.get("username", username),
+        },
+        status=201,
+    )
 
 
 async def session_get(request: web.Request) -> web.Response:
     """GET /api/sessions/:id — get session info."""
     session_id = request.match_info["id"]
-    req = {"cmd": "session_status", "session_id": session_id}
-    result = await _socket_request(req, timeout=10.0)
+    session_token, error = _authorize_session(request, session_id)
+    if error is not None:
+        return error
+    result = await _socket_request(
+        {
+            "cmd": "session_status",
+            "session_id": session_id,
+            "session_token": session_token,
+        },
+        timeout=10.0,
+    )
     if result.get("ok"):
         return _json(result.get("result", {}))
-    return _json_error(404, result.get("error", "Session not found"))
+    message = result.get("error", "Session not found")
+    if message.startswith("Session not found"):
+        return _json_error(404, message)
+    return _json_error(500, message)
 
 
 async def session_delete(request: web.Request) -> web.Response:
     """DELETE /api/sessions/:id — destroy session."""
     session_id = request.match_info["id"]
-    req = {"cmd": "logout", "session_id": session_id}
-    result = await _socket_request(req, timeout=10.0)
+    session_token, error = _authorize_session(request, session_id)
+    if error is not None:
+        return error
+    result = await _socket_request(
+        {"cmd": "logout", "session_id": session_id, "session_token": session_token},
+        timeout=10.0,
+    )
     if result.get("ok"):
+        request.app["sessions"].pop(session_id, None)
         return _json({"ok": True})
     return _json_error(500, result.get("error", "Failed to destroy session"))
 
@@ -246,28 +337,37 @@ async def session_delete(request: web.Request) -> web.Response:
 async def session_history(request: web.Request) -> web.Response:
     """GET/DELETE /api/sessions/:id/history."""
     session_id = request.match_info["id"]
-    if request.method == "DELETE":
-        req = {"cmd": "clear_history", "session_id": session_id}
-    else:
-        req = {"cmd": "session_history", "session_id": session_id}
-    result = await _socket_request(req, timeout=10.0)
+    session_token, error = _authorize_session(request, session_id)
+    if error is not None:
+        return error
+    cmd = "clear_history" if request.method == "DELETE" else "session_history"
+    result = await _socket_request(
+        {"cmd": cmd, "session_id": session_id, "session_token": session_token},
+        timeout=10.0,
+    )
     if result.get("ok"):
         return _json(result.get("result", {}))
-    return _json_error(500, result.get("error", "Failed to access history"))
+    message = result.get("error", "Failed to access history")
+    if message.startswith("Session not found"):
+        return _json_error(404, message)
+    return _json_error(500, message)
 
 
 async def session_tool(request: web.Request) -> web.Response:
     """POST /api/sessions/:id/tools/:tool — call a tool in a session context."""
     session_id = request.match_info["id"]
     tool_name = request.match_info["tool"]
+    session_token, error = _authorize_session(request, session_id)
+    if error is not None:
+        return error
     body = await request.json()
-    args = body.get("args", {})
     req = {
         "cmd": "tool",
         "session_id": session_id,
+        "session_token": session_token,
         "tool": tool_name,
-        "method": body.get("method", "execute"),
-        "args": args,
+        "method": body.get("method", ""),
+        "args": body.get("args", {}),
     }
     result = await _socket_request(req, timeout=30.0)
     if result.get("ok"):
@@ -277,8 +377,7 @@ async def session_tool(request: web.Request) -> web.Response:
 
 async def tools_list(request: web.Request) -> web.Response:
     """GET /api/tools — list all available tools and their schemas."""
-    req = {"cmd": "tools_list"}
-    result = await _socket_request(req, timeout=10.0)
+    result = await _socket_request({"cmd": "tools_list"}, timeout=10.0)
     if result.get("ok"):
         return _json({"tools": result.get("result", {}).get("tools", [])})
     return _json_error(500, result.get("error", "Failed to list tools"))
@@ -287,8 +386,9 @@ async def tools_list(request: web.Request) -> web.Response:
 async def tool_schema(request: web.Request) -> web.Response:
     """GET /api/tools/:name — get schema for a specific tool."""
     tool_name = request.match_info["name"]
-    req = {"cmd": "tool_schema", "tool": tool_name}
-    result = await _socket_request(req, timeout=10.0)
+    result = await _socket_request(
+        {"cmd": "tool_schema", "tool": tool_name}, timeout=10.0
+    )
     if result.get("ok"):
         return _json(result.get("result", {}))
     return _json_error(404, result.get("error", f"Tool '{tool_name}' not found"))
@@ -320,6 +420,8 @@ def create_app(
     app = web.Application(middlewares=[auth_middleware])
     app["rate_limiter"] = rate_limiter or RateLimiter()
     app["api_key_store"] = api_key_store or APIKeyStore()
+    # session_id -> {"key_id": owner, "token": kernel session token}
+    app["sessions"] = {}
 
     if api_key_store is not None:
         _api_key_store = api_key_store

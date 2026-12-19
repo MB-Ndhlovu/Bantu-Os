@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from pathlib import Path
 
 from ..memory import Memory
@@ -202,6 +202,8 @@ class UserSession:
     _permissions: ToolPermissions = field(default_factory=ToolPermissions)
     _sandbox_path: str = "/home/workspace/bantu_users"
 
+    history: List[Dict[str, str]] = field(default_factory=list)
+
     @property
     def sandbox_path(self) -> Path:
         """Per-user sandbox directory, created on first access."""
@@ -217,6 +219,20 @@ class UserSession:
 
     def set_kernel(self, kernel: Kernel) -> None:
         self._kernel = kernel
+
+    def ensure_kernel(
+        self, factory: Callable[[Optional["UserSession"]], Kernel]
+    ) -> Kernel:
+        """Attach a kernel built by `factory` unless the session already has one."""
+        if self._kernel is None:
+            self._kernel = factory(self)
+        return self._kernel
+
+    def clear_history(self) -> None:
+        """Drop this session's conversation history and memory store."""
+        self.history.clear()
+        if self._memory is not None:
+            self._memory.clear()
 
     @property
     def memory(self) -> Memory:
@@ -265,6 +281,8 @@ class UserSession:
             result = await self.kernel.process_input(
                 text, context=memory_context or None
             )
+            self.history.append({"role": "user", "content": text})
+            self.history.append({"role": "assistant", "content": result})
             tokens_used = (len(text) + len(result)) // 4
             try:
                 self.budget.record(tokens_used)
