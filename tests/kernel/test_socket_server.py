@@ -505,3 +505,92 @@ async def test_intent_confirmation_round_trip(server, socket_path):
     finally:
         writer.close()
         await writer.wait_closed()
+
+
+# ---------------------------------------------------------------------------
+# CLI provider options
+# ---------------------------------------------------------------------------
+
+
+def test_parse_cli_args_provider_options():
+    """--provider, --model, --api-key and --socket are parsed."""
+    from bantu_os.core.socket_server import parse_cli_args
+
+    args = parse_cli_args(
+        [
+            "--socket",
+            "/tmp/test.sock",
+            "--provider",
+            "openai",
+            "--model",
+            "gpt-4o-mini",
+            "--api-key",
+            "sk-test",
+        ]
+    )
+    assert args.socket == "/tmp/test.sock"
+    assert args.provider == "openai"
+    assert args.model == "gpt-4o-mini"
+    assert args.api_key == "sk-test"
+
+
+def test_parse_cli_args_defaults_leave_settings_in_charge():
+    """With no flags, the server falls back to settings/env, not hard-coded values."""
+    from bantu_os.core.socket_server import parse_cli_args
+
+    args = parse_cli_args([])
+    assert args.socket is None
+    assert args.provider is None
+    assert args.model is None
+    assert args.api_key is None
+
+
+@pytest.mark.asyncio
+async def test_cli_provider_options_reach_kernel(socket_path, monkeypatch):
+    """SocketServer's provider/model/api_key are passed to the Kernel it builds."""
+    import bantu_os.core.socket_server as socket_server_module
+
+    captured: dict = {}
+    real_make_kernel = socket_server_module.make_kernel
+
+    def spy_make_kernel(session=None, **kwargs):
+        captured.update(kwargs)
+        return real_make_kernel(session, **kwargs)
+
+    monkeypatch.setattr(socket_server_module, "make_kernel", spy_make_kernel)
+
+    srv = SocketServer(
+        unix_path=socket_path,
+        tcp_port=0,
+        provider="openai",
+        model="gpt-4o-mini",
+        api_key="sk-test",
+    )
+    srv_task = asyncio.create_task(srv.run())
+    for _ in range(50):
+        await asyncio.sleep(0.1)
+        if os.path.exists(socket_path):
+            break
+    else:
+        srv_task.cancel()
+        pytest.fail("Socket server failed to start within 5s")
+
+    reader, writer = await connect(socket_path)
+    try:
+        response = await send_json(reader, writer, {"cmd": "tools_list"})
+        assert response["ok"] is True
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await srv.shutdown()
+        try:
+            srv_task.cancel()
+            await srv_task
+        except asyncio.CancelledError:
+            pass
+
+    assert captured == {
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+        "api_key": "sk-test",
+    }
