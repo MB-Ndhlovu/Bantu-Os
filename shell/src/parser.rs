@@ -19,11 +19,43 @@ impl ToolCall {
     }
 }
 
+/// Built-in tools the parser is allowed to resolve. Anything else is handed
+/// back as an error so the shell can run it through the `sh -c` fallback.
+pub const KNOWN_TOOLS: &[&str] = &[
+    "ls", "cat", "grep", "run", "ps", "kill", "help", "cd", "pwd", "whoami", "mkdir", "rm", "cp",
+    "mv", "write", "readfile",
+];
+
+pub fn is_known_tool(tool: &str) -> bool {
+    KNOWN_TOOLS.contains(&tool)
+}
+
+/// True when the input uses shell syntax (pipes, redirects, globs, chaining…)
+/// and therefore has to be executed by a real shell rather than a built-in.
+fn has_shell_syntax(input: &str) -> bool {
+    let mut in_quotes = false;
+    for ch in input.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            _ if in_quotes => {}
+            '|' | '&' | ';' | '>' | '<' | '$' | '`' | '*' | '?' | '(' | ')' | '\n' => {
+                return true
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Parse natural language input into tool calls
 pub fn parse(input: &str) -> Result<ToolCall, String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return Err("Empty input".to_string());
+    }
+
+    if has_shell_syntax(trimmed) {
+        return Err(format!("Shell expression: {}", trimmed));
     }
 
     let tokens = tokenize(trimmed);
@@ -115,6 +147,12 @@ fn dispatch(tokens: &[String]) -> Result<(&str, Vec<&str>), String> {
         }
         _ => first,
     };
+
+    // An unrecognised first word is not a built-in tool: reject it so the
+    // shell routes the whole line to the `sh -c` fallback.
+    if !is_known_tool(tool) {
+        return Err(format!("Unknown command: {}", first));
+    }
 
     // Handle multi-word patterns that need post-processing
     // "where am i" / "where current" → pwd (handled in match above)
@@ -220,5 +258,45 @@ mod tests {
         let call = result.unwrap();
         assert_eq!(call.tool, "grep");
         assert_eq!(call.args, vec!["this"]);
+    }
+
+    #[test]
+    fn test_unknown_commands_are_rejected() {
+        for input in ["git status", "vim x", "cargo test --lib", "docker ps"] {
+            let result = parse(input);
+            assert!(
+                result.is_err(),
+                "expected '{}' to fall through to the shell fallback",
+                input
+            );
+        }
+    }
+
+    #[test]
+    fn test_shell_syntax_is_rejected() {
+        for input in [
+            "ls | head",
+            "ls > /tmp/out",
+            "ls && pwd",
+            "cat $HOME/.bashrc",
+            "ls *.rs",
+            "echo hi; rm x",
+        ] {
+            assert!(
+                parse(input).is_err(),
+                "expected shell syntax '{}' to reach the fallback",
+                input
+            );
+        }
+    }
+
+    #[test]
+    fn test_quoted_metacharacters_stay_parser_tools() {
+        // A quoted argument is data, not shell syntax.
+        let result = parse("write \"a | b\" /tmp/out");
+        assert!(result.is_ok());
+        let call = result.unwrap();
+        assert_eq!(call.tool, "write");
+        assert_eq!(call.args, vec!["a | b", "/tmp/out"]);
     }
 }

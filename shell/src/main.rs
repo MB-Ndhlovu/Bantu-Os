@@ -269,39 +269,46 @@ fn process_input(input: &str, registry: &tools::ToolRegistry) -> Option<String> 
                     Some(output)
                 }
             }
-            Err(e) => Some(format!("Error: {:?}", e)),
+            // A parser-mapped tool with no registry entry is not built in —
+            // let the real shell try it before reporting anything.
+            Err(tools::ToolError::NotFound(_)) => run_shell_fallback(trimmed),
+            Err(e) => Some(format!("Error: {}", e)),
         },
-        Err(_) => {
-            let output = Command::new("sh")
-                .arg("-c")
-                .arg(trimmed)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .output();
-            match output {
-                Ok(out) => {
-                    if out.status.success() {
-                        let stdout = String::from_utf8_lossy(&out.stdout);
-                        if stdout.is_empty() {
-                            None
-                        } else {
-                            Some(stdout.to_string())
-                        }
-                    } else {
-                        let stderr = String::from_utf8_lossy(&out.stderr);
-                        if stderr.is_empty() {
-                            Some(format!(
-                                "Command exited with code {}",
-                                out.status.code().unwrap_or(1)
-                            ))
-                        } else {
-                            Some(stderr.to_string())
-                        }
-                    }
+        // Not a built-in tool (or shell syntax): run it through `sh -c`.
+        Err(_) => run_shell_fallback(trimmed),
+    }
+}
+
+/// Execute a line the parser could not map to a built-in tool.
+fn run_shell_fallback(trimmed: &str) -> Option<String> {
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(trimmed)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output();
+    match output {
+        Ok(out) => {
+            if out.status.success() {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                if stdout.is_empty() {
+                    None
+                } else {
+                    Some(stdout.to_string())
                 }
-                Err(e) => Some(format!("Could not execute: {}", e)),
+            } else {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                if stderr.is_empty() {
+                    Some(format!(
+                        "Command exited with code {}",
+                        out.status.code().unwrap_or(1)
+                    ))
+                } else {
+                    Some(stderr.to_string())
+                }
             }
         }
+        Err(e) => Some(format!("Could not execute: {}", e)),
     }
 }
 
