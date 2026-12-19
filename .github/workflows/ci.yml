@@ -67,3 +67,6 @@ jobs:
 
       - name: Compile init
         run: cd init && make clean && make
+
+      - name: Run init tests
+        run: make -C init test
