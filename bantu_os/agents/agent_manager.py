@@ -9,9 +9,10 @@ import asyncio
 import json
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Optional
+from typing import Any, ClassVar
 
 
 class AgentState(Enum):
@@ -38,10 +39,10 @@ class ToolCall:
     id: str
     tool: str
     args: dict
-    result: Optional[Any] = None
-    error: Optional[str] = None
-    started_at: Optional[float] = None
-    finished_at: Optional[float] = None
+    result: Any | None = None
+    error: str | None = None
+    started_at: float | None = None
+    finished_at: float | None = None
 
 
 @dataclass
@@ -49,7 +50,7 @@ class AgentResult:
     success: bool
     output: str
     tool_calls: list[ToolCall]
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class BaseAgent(ABC):
@@ -97,7 +98,7 @@ class BaseAgent(ABC):
             output = await self.think(prompt)
             self.state = AgentState.DONE
             return AgentResult(success=True, output=output, tool_calls=self._tool_calls)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             self.state = AgentState.ERROR
             return AgentResult(
                 success=False, output="", tool_calls=self._tool_calls, error=str(e)
@@ -113,8 +114,14 @@ class ShellAgent(BaseAgent):
     async def think(self, prompt: str) -> str:
         import subprocess
 
-        result = subprocess.run(
-            prompt, shell=True, capture_output=True, text=True, timeout=30
+        result = await asyncio.to_thread(
+            subprocess.run,
+            prompt,
+            shell=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
         )
         return result.stdout or result.stderr
 
@@ -228,7 +235,7 @@ class AgentManager:
             return str(result) if not isinstance(result, dict) else result
         except TypeError as e:
             return f"Tool '{tool_name}' argument error: {e}"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             return f"Tool '{tool_name}' failed: {e}"
 
     async def _parse_and_dispatch(self, text: str) -> str:
@@ -296,4 +303,4 @@ class AgentManager:
     # -------------------------------------------------------------------------
     # Mailbox (used by send_message / get_messages)
     # -------------------------------------------------------------------------
-    _mailbox: dict[str, list[AgentMessage]] = {}
+    _mailbox: ClassVar[dict[str, list[AgentMessage]]] = {}

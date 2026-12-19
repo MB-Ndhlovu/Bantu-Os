@@ -42,6 +42,7 @@ class TestRustShell:
             capture_output=True,
             text=True,
             timeout=120,
+            check=False,
         )
         if build_result.returncode != 0:
             pytest.fail(
@@ -118,7 +119,7 @@ class TestRustShell:
             stderr=subprocess.PIPE,
             text=True,
         )
-        stdout, stderr = proc.communicate(input="\n", timeout=5)
+        _stdout, stderr = proc.communicate(input="\n", timeout=5)
 
         # Shell should still be running or exited cleanly
         assert proc.returncode in (
@@ -141,6 +142,8 @@ def _find_cargo() -> str | None:
                 check=True,
             )
             return candidate
-        except Exception:
+        except (  # noqa: S110 - boundary catch
+            Exception  # noqa: BLE001 - boundary catch
+        ):
             pass
     return None

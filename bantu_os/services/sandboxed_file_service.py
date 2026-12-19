@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 
 class SandboxedFileService:
@@ -73,7 +73,7 @@ class SandboxedFileService:
         allow_overwrite: bool = False,
         create_parents: bool = True,
         encoding: str = "utf-8",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         p = self._resolve(path)
         if p.is_dir():
             raise IsADirectoryError(f"Target is a directory: {path}")
@@ -86,7 +86,7 @@ class SandboxedFileService:
 
     def append(
         self, path: str, content: str, encoding: str = "utf-8"
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         p = self._resolve(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding=encoding) as f:
@@ -107,7 +107,7 @@ class SandboxedFileService:
         dst: str,
         *,
         allow_overwrite: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         src_p = self._resolve(src)
         dst_p = self._resolve(dst)
         self._check_file_exists(src_p)
@@ -125,7 +125,7 @@ class SandboxedFileService:
         dst: str,
         *,
         allow_overwrite: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         src_p = self._resolve(src)
         dst_p = self._resolve(dst)
         self._check_file_exists(src_p)
@@ -139,7 +139,7 @@ class SandboxedFileService:
 
     def list_dir(
         self, path: str = ".", recursive: bool = False
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         p = self._resolve(path)
         self._check_dir_exists(p)
         entries = []
@@ -151,7 +151,7 @@ class SandboxedFileService:
                 entries.append(self._stat_result(fp))
         return entries
 
-    def stat(self, path: str) -> Dict[str, Any]:
+    def stat(self, path: str) -> dict[str, Any]:
         p = self._resolve(path)
         if not p.exists():
             raise FileNotFoundError(f"Path not found: {path}")
@@ -159,7 +159,7 @@ class SandboxedFileService:
 
     def search(
         self, root: str = ".", pattern: str = "*", recursive: bool = True
-    ) -> List[str]:
+    ) -> list[str]:
         p = self._resolve(root)
         self._check_dir_exists(p)
         if recursive:
@@ -170,7 +170,7 @@ class SandboxedFileService:
         sandbox_str = str(self._sandbox)
         return [m.replace(sandbox_str + "/", "") for m in sorted(matches)]
 
-    def ensure_dir(self, path: str = ".") -> Dict[str, Any]:
+    def ensure_dir(self, path: str = ".") -> dict[str, Any]:
         p = self._resolve(path)
         if not p.exists():
             p.mkdir(parents=True, exist_ok=True)
@@ -178,7 +178,7 @@ class SandboxedFileService:
 
     # ── Helpers ────────────────────────────────────────────────────────────────
 
-    def _stat_result(self, path: Path) -> Dict[str, Any]:
+    def _stat_result(self, path: Path) -> dict[str, Any]:
         stat = path.stat()
         return {
             "path": str(path),

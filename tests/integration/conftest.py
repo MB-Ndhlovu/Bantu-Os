@@ -23,4 +23,3 @@ def stub_llm_provider(monkeypatch):
     bantu_os modules (which may have import errors in this environment).
     Integration tests for init.c and shell binary don't need LLM stubs.
     """
-    pass

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from bantu_os.core.kernel.providers.base import ChatMessage
 
@@ -54,13 +54,13 @@ class AIAgent:
     def __init__(
         self,
         engine: AIEngine,
-        config: Optional[AgentConfig] = None,
+        config: AgentConfig | None = None,
     ) -> None:
         self.engine = engine
         self.config = config or AgentConfig()
 
-        self._state: Dict[str, Any] = {}
-        self._history: List[AgentMessage] = []
+        self._state: dict[str, Any] = {}
+        self._history: list[AgentMessage] = []
         self._tool_call_count: int = 0
 
     # ------------------------------------------------------------------
@@ -96,7 +96,7 @@ class AIAgent:
             "Briefly describe what you need to do in 1-3 sentences. "
             "Then begin executing."
         )
-        plan_messages: List[ChatMessage] = [
+        plan_messages: list[ChatMessage] = [
             {"role": "system", "content": "You are a precise planning assistant."},
             {"role": "user", "content": planning_msg},
         ]
@@ -105,7 +105,7 @@ class AIAgent:
 
     async def _execute_loop(self, user_input: str, plan: str) -> str:
         """Execute tools, replan on cadence, and return the final text."""
-        context: List[ChatMessage] = []
+        context: list[ChatMessage] = []
 
         # Build execution prompt
         execution_prompt = user_input
@@ -125,10 +125,10 @@ class AIAgent:
     # ------------------------------------------------------------------
     # State helpers
     # ------------------------------------------------------------------
-    def get_history(self) -> List[AgentMessage]:
+    def get_history(self) -> list[AgentMessage]:
         return list(self._history)
 
-    def get_state(self) -> Dict[str, Any]:
+    def get_state(self) -> dict[str, Any]:
         return dict(self._state)
 
     def update_state(self, **kwargs: Any) -> None:

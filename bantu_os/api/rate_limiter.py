@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import defaultdict
-from typing import Dict, Optional
 
 
 class RateLimiter:
@@ -21,10 +20,10 @@ class RateLimiter:
 
     def __init__(self) -> None:
         # key -> sorted list of request timestamps
-        self._buckets: Dict[str, list[float]] = defaultdict(list)
+        self._buckets: dict[str, list[float]] = defaultdict(list)
         self._lock = asyncio.Lock()
 
-    async def check(self, key: str, limit: Optional[int] = None) -> bool:
+    async def check(self, key: str, limit: int | None = None) -> bool:
         """Return True if the key is within its rate limit."""
         limit = limit or self._DEFAULT_LIMIT
         now = time.time()
@@ -48,7 +47,7 @@ class RateLimiter:
         async with self._lock:
             self._buckets.pop(key, None)
 
-    async def get_usage(self, key: str) -> Dict[str, float]:
+    async def get_usage(self, key: str) -> dict[str, float]:
         """Return current usage stats for monitoring."""
         now = time.time()
         cutoff = now - self._WINDOW_SECS

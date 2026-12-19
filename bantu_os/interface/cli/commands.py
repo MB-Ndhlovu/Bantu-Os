@@ -2,10 +2,11 @@
 CLI Commands for Bantu OS.
 """
 
-from typing import Any, Callable, Dict
+from collections.abc import Callable
+from typing import Any
 
 
-def register_commands(shell: Any) -> Dict[str, Callable]:
+def register_commands(shell: Any) -> dict[str, Callable]:
     """Register all available commands."""
     commands = {
         "help": shell.do_help,

@@ -6,4 +6,4 @@ from .kernel import Kernel
 from .llm_manager import LLMManager
 from .services import ServiceManager
 
-__all__ = ["LLMManager", "ServiceManager", "Kernel"]
+__all__ = ["Kernel", "LLMManager", "ServiceManager"]

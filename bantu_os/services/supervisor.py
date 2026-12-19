@@ -15,7 +15,6 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -39,17 +38,17 @@ class ServiceDefinition:
     env: dict[str, str]
     pid_file: Path
     log_file: Path
-    socket_path: Optional[Path] = None
+    socket_path: Path | None = None
     restart_delay: float = 3.0
     max_restarts: int = 5
     restart_window: float = 60.0  # seconds
 
     # Runtime state
-    pid: Optional[int] = None
+    pid: int | None = None
     restarts: int = 0
     first_start_time: float = field(default_factory=time.time)
     last_crash_time: float = 0.0
-    proc: Optional[asyncio.subprocess.Process] = None
+    proc: asyncio.subprocess.Process | None = None
 
 
 class Supervisor:
@@ -58,7 +57,7 @@ class Supervisor:
     def __init__(self) -> None:
         self.services: dict[str, ServiceDefinition] = {}
         self._shutdown_requested = False
-        self._monitor_task: Optional[asyncio.Task[None]] = None
+        self._monitor_task: asyncio.Task[None] | None = None
 
     def register_services(self, project_root: Path) -> None:
         """Register all Bantu-OS services."""
@@ -117,7 +116,9 @@ class Supervisor:
         self._ensure_dirs()
 
         # Open log file
-        log_fp = open(svc.log_file, "ab")
+        log_fp = open(  # noqa: ASYNC230, SIM115 - handle passed to child
+            svc.log_file, "ab"
+        )
 
         logger.info("[supervisor] Starting %s: %s", name, " ".join(svc.command))
         try:
@@ -162,7 +163,7 @@ class Supervisor:
         # Wait for graceful shutdown
         try:
             await asyncio.wait_for(self._wait_pid(svc.pid), timeout=timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("[supervisor] %s did not exit gracefully, killing", name)
             try:
                 os.kill(svc.pid, signal.SIGKILL)

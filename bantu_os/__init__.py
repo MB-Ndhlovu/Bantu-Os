@@ -3,11 +3,11 @@ Bantu OS - AI-powered operating system
 """
 
 __all__ = [
-    "core",
     "agents",
+    "config",
+    "core",
     "interface",
     "memory",
-    "config",
 ]
 
 __version__ = "0.1.0"

@@ -8,7 +8,6 @@ class VoiceInterface:
 
     def initialize(self) -> None:
         """Initialize audio I/O pipelines (to be implemented)."""
-        pass
 
     def transcribe(self, audio_bytes: bytes) -> str:
         """Transcribe audio to text (to be implemented)."""
@@ -21,7 +20,7 @@ class VoiceInterface:
             #   segments, _ = model.transcribe(audio_bytes)
             #   return " ".join([s.text for s in segments])
             return ""
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return ""
 
     def synthesize(self, text: str) -> bytes:
@@ -30,5 +29,5 @@ class VoiceInterface:
             # Optional Piper TTS or other TTS backend could be used.
             # Stubbed to avoid bringing the dependency.
             return b""
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return b""

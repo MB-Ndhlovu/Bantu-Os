@@ -109,7 +109,7 @@ class FintechService:
         After payment, Stripe calls your webhook with the checkout.session.completed event.
         """
         if not self._stripe_key:
-            raise EnvironmentError("STRIPE_SECRET_KEY not set.")
+            raise OSError("STRIPE_SECRET_KEY not set.")
         if not isinstance(amount, int) or amount <= 0:
             raise ValueError("amount must be a positive integer")
         if (
@@ -172,7 +172,7 @@ class FintechService:
 
     async def _stripe_balance(self) -> dict[str, Any]:
         if not self._stripe_key:
-            raise EnvironmentError("STRIPE_SECRET_KEY not set.")
+            raise OSError("STRIPE_SECRET_KEY not set.")
 
         import stripe
 
@@ -209,12 +209,12 @@ class FintechService:
                 self._mpesa_shortcode,
             ]
         ):
-            raise EnvironmentError(
+            raise OSError(
                 "MPESA_CONSUMER_KEY, MPESA_CONSUMER_SECRET, "
                 "and MPESA_SHORTCODE must all be set."
             )
         if not self._mpesa_passkey:
-            raise EnvironmentError("MPESA_PASSKEY must be set.")
+            raise OSError("MPESA_PASSKEY must be set.")
         if not isinstance(amount, int) or amount <= 0:
             raise ValueError("amount must be a positive integer")
         phone = self._normalize_msisdn(phone)
@@ -247,25 +247,23 @@ class FintechService:
         }
 
         url = "https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest"
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.post(url, json=payload, headers=headers) as resp:
-                data = await resp.json()
-                if resp.status >= 400 or data.get("ResponseCode") not in {None, "0", 0}:
-                    raise RuntimeError(
-                        f"M-Pesa error: {data.get('errorMessage', data)}"
-                    )
-                checkout_id = data.get("CheckoutRequestID", "")
-                if not checkout_id:
-                    raise RuntimeError(
-                        "M-Pesa response did not include CheckoutRequestID"
-                    )
-                # Poll for confirmation
-                status = await self._mpesa_poll(checkout_id, phone, headers)
-                return {
-                    "checkout_request_id": checkout_id,
-                    "status": status,
-                    "reference": reference,
-                }
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.post(url, json=payload, headers=headers) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400 or data.get("ResponseCode") not in {None, "0", 0}:
+                raise RuntimeError(f"M-Pesa error: {data.get('errorMessage', data)}")
+            checkout_id = data.get("CheckoutRequestID", "")
+            if not checkout_id:
+                raise RuntimeError("M-Pesa response did not include CheckoutRequestID")
+            # Poll for confirmation
+            status = await self._mpesa_poll(checkout_id, phone, headers)
+            return {
+                "checkout_request_id": checkout_id,
+                "status": status,
+                "reference": reference,
+            }
 
     async def _mpesa_get_token(self) -> str:
         """Get (and cache) an M-Pesa OAuth token."""
@@ -275,22 +273,22 @@ class FintechService:
 
         url = "https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials"
         auth = aiohttp.BasicAuth(self._mpesa_consumer_key, self._mpesa_consumer_secret)
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.get(url, auth=auth) as resp:
-                data = await resp.json()
-                if resp.status >= 400:
-                    raise RuntimeError(f"M-Pesa auth error: {data}")
-                access_token = data.get("access_token")
-                if not isinstance(access_token, str) or not access_token:
-                    raise RuntimeError(
-                        "M-Pesa auth response did not include access_token"
-                    )
-                self._mpesa_token = access_token
-                expires_in = data.get("expires_in", 3600)
-                if not isinstance(expires_in, (int, float)) or expires_in <= 60:
-                    expires_in = 3600
-                self._mpesa_token_expires_at = now + expires_in - 60
-                return self._mpesa_token
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.get(url, auth=auth) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400:
+                raise RuntimeError(f"M-Pesa auth error: {data}")
+            access_token = data.get("access_token")
+            if not isinstance(access_token, str) or not access_token:
+                raise RuntimeError("M-Pesa auth response did not include access_token")
+            self._mpesa_token = access_token
+            expires_in = data.get("expires_in", 3600)
+            if not isinstance(expires_in, (int, float)) or expires_in <= 60:
+                expires_in = 3600
+            self._mpesa_token_expires_at = now + expires_in - 60
+            return self._mpesa_token
 
     async def _mpesa_poll(
         self,
@@ -319,16 +317,18 @@ class FintechService:
 
         deadline = time.time() + max_wait
         while time.time() < deadline:
-            async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-                async with session.post(url, json=payload, headers=headers) as resp:
-                    data = await resp.json()
-                    result_code = data.get("ResultCode")
-                    if result_code is None:
-                        await asyncio.sleep(2)
-                        continue
-                    if result_code == 0:
-                        return "completed"
-                    return f"failed:code_{result_code}"
+            async with (
+                aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+                session.post(url, json=payload, headers=headers) as resp,
+            ):
+                data = await resp.json()
+                result_code = data.get("ResultCode")
+                if result_code is None:
+                    await asyncio.sleep(2)
+                    continue
+                if result_code == 0:
+                    return "completed"
+                return f"failed:code_{result_code}"
             await asyncio.sleep(2)
         return "timeout"
 
@@ -359,7 +359,7 @@ class FintechService:
         Returns a payment link the customer uses to complete payment.
         """
         if not self._flutterwave_key:
-            raise EnvironmentError("FLUTTERWAVE_SECRET_KEY not set.")
+            raise OSError("FLUTTERWAVE_SECRET_KEY not set.")
         if not isinstance(amount, int) or amount <= 0:
             raise ValueError("amount must be a positive integer")
         if (
@@ -397,34 +397,36 @@ class FintechService:
             },
         }
 
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.post(url, json=payload, headers=headers) as resp:
-                data = await resp.json()
-                if resp.status >= 400 or data.get("status") != "success":
-                    raise RuntimeError(
-                        f"Flutterwave error: {data.get('message', data)}"
-                    )
-                link = data.get("data", {}).get("link", "")
-                return {"reference": reference, "payment_url": link}
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.post(url, json=payload, headers=headers) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400 or data.get("status") != "success":
+                raise RuntimeError(f"Flutterwave error: {data.get('message', data)}")
+            link = data.get("data", {}).get("link", "")
+            return {"reference": reference, "payment_url": link}
 
     async def _flutterwave_balance(self) -> dict[str, Any]:
         url = "https://api.flutterwave.com/v3/balances"
         headers = {
             "Authorization": f"Bearer {self._flutterwave_key}",
         }
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.get(url, headers=headers) as resp:
-                data = await resp.json()
-                if resp.status >= 400 or data.get("status") != "success":
-                    return {"error": data.get("message", "failed")}
-                balances = data.get("data", [])
-                return {
-                    "available": (
-                        balances[0].get("available_balance", 0) if balances else 0
-                    ),
-                    "currency": balances[0].get("currency", "") if balances else "",
-                    "provider": "flutterwave",
-                }
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.get(url, headers=headers) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400 or data.get("status") != "success":
+                return {"error": data.get("message", "failed")}
+            balances = data.get("data", [])
+            return {
+                "available": (
+                    balances[0].get("available_balance", 0) if balances else 0
+                ),
+                "currency": balances[0].get("currency", "") if balances else "",
+                "provider": "flutterwave",
+            }
 
     # -------------------------------------------------------------------------
     # Paystack
@@ -443,7 +445,7 @@ class FintechService:
         amount is in kobo (1/100 of the major currency unit).
         """
         if not self._paystack_key:
-            raise EnvironmentError("PAYSTACK_SECRET_KEY not set.")
+            raise OSError("PAYSTACK_SECRET_KEY not set.")
         if not isinstance(amount, int) or amount <= 0:
             raise ValueError("amount must be a positive integer")
         if not isinstance(email, str) or "@" not in email:
@@ -465,28 +467,32 @@ class FintechService:
             "callback_url": "https://bantu-os.local/payment/paystack/return",
         }
 
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.post(url, json=payload, headers=headers) as resp:
-                data = await resp.json()
-                if resp.status >= 400 or not data.get("status"):
-                    raise RuntimeError(f"Paystack error: {data.get('message', data)}")
-                result = data.get("data", {})
-                return {
-                    "authorization_url": result.get("authorization_url", ""),
-                    "reference": result.get("reference", ""),
-                }
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.post(url, json=payload, headers=headers) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400 or not data.get("status"):
+                raise RuntimeError(f"Paystack error: {data.get('message', data)}")
+            result = data.get("data", {})
+            return {
+                "authorization_url": result.get("authorization_url", ""),
+                "reference": result.get("reference", ""),
+            }
 
     async def _paystack_balance(self) -> dict[str, Any]:
         url = "https://api.paystack.co/balance"
         headers = {"Authorization": f"Bearer {self._paystack_key}"}
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.get(url, headers=headers) as resp:
-                data = await resp.json()
-                if resp.status >= 400 or not data.get("status"):
-                    return {"error": data.get("message", "failed")}
-                balances = data.get("data", [])
-                return {
-                    "available": balances[0].get("balance", 0) if balances else 0,
-                    "currency": balances[0].get("currency", "") if balances else "",
-                    "provider": "paystack",
-                }
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.get(url, headers=headers) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400 or not data.get("status"):
+                return {"error": data.get("message", "failed")}
+            balances = data.get("data", [])
+            return {
+                "available": balances[0].get("balance", 0) if balances else 0,
+                "currency": balances[0].get("currency", "") if balances else "",
+                "provider": "paystack",
+            }

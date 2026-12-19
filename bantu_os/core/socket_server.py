@@ -48,7 +48,6 @@ import sys
 import time
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from typing import Optional
 
 # Ensure the project root is on the path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -92,9 +91,9 @@ except ImportError:
 
 
 def _kernel_kwargs(
-    provider: Optional[str] = None,
-    model: Optional[str] = None,
-    api_key: Optional[str] = None,
+    provider: str | None = None,
+    model: str | None = None,
+    api_key: str | None = None,
 ) -> dict[str, str]:
     """Kernel keyword arguments for the options that were actually set."""
     kwargs: dict[str, str] = {}
@@ -108,10 +107,10 @@ def _kernel_kwargs(
 
 
 def make_kernel(
-    session: Optional[UserSession] = None,
-    provider: Optional[str] = None,
-    model: Optional[str] = None,
-    api_key: Optional[str] = None,
+    session: UserSession | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    api_key: str | None = None,
 ) -> Kernel:
     """
     Build a Kernel with all services registered as tools.
@@ -166,10 +165,10 @@ def make_kernel(
 
 
 def make_agent_manager(
-    session: Optional[UserSession] = None,
-    provider: Optional[str] = None,
-    model: Optional[str] = None,
-    api_key: Optional[str] = None,
+    session: UserSession | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    api_key: str | None = None,
 ) -> AgentManager:
     kernel = make_kernel(session, **_kernel_kwargs(provider, model, api_key))
     agent = AgentManager(kernel=kernel)
@@ -209,39 +208,39 @@ class ShellProtocol(asyncio.Protocol):
     """
 
     __slots__ = (
-        "session_manager",
-        "loop",
-        "transport",
-        "buffer",
-        "session_id",
-        "session_token",
-        "_session_tokens",
-        "_provider",
-        "_model",
-        "_api_key",
-        "_kernel",
-        "_session",
         "_agent_manager",
-        "_intent_kernel",
-        "_pending_confirmations",
+        "_api_key",
         "_confirm_futures",
+        "_intent_kernel",
+        "_kernel",
+        "_model",
+        "_pending_confirmations",
+        "_provider",
+        "_session",
+        "_session_tokens",
+        "buffer",
+        "loop",
+        "session_id",
+        "session_manager",
+        "session_token",
+        "transport",
     )
 
     def __init__(
         self,
         session_manager: SessionManager,
         loop: asyncio.AbstractEventLoop,
-        session_tokens: Optional[dict[str, str]] = None,
-        provider: Optional[str] = None,
-        model: Optional[str] = None,
-        api_key: Optional[str] = None,
+        session_tokens: dict[str, str] | None = None,
+        provider: str | None = None,
+        model: str | None = None,
+        api_key: str | None = None,
     ) -> None:
         self.session_manager = session_manager
         self.loop = loop
-        self.transport: Optional[asyncio.Transport] = None
+        self.transport: asyncio.Transport | None = None
         self.buffer: bytearray = bytearray()
-        self.session_id: Optional[str] = None
-        self.session_token: Optional[str] = None
+        self.session_id: str | None = None
+        self.session_token: str | None = None
         # session_id -> access token, shared by every connection of the server
         self._session_tokens: dict[str, str] = (
             session_tokens if session_tokens is not None else {}
@@ -250,10 +249,10 @@ class ShellProtocol(asyncio.Protocol):
         self._provider = provider
         self._model = model
         self._api_key = api_key
-        self._kernel: Optional[Kernel] = None
-        self._session: Optional[UserSession] = None
-        self._agent_manager: Optional[AgentManager] = None
-        self._intent_kernel: Optional[IntentKernel] = None
+        self._kernel: Kernel | None = None
+        self._session: UserSession | None = None
+        self._agent_manager: AgentManager | None = None
+        self._intent_kernel: IntentKernel | None = None
         # step_id -> asyncio.Future[str] that the next `confirm` cmd will resolve.
         self._pending_confirmations: dict[str, asyncio.Future] = {}
 
@@ -303,7 +302,7 @@ class ShellProtocol(asyncio.Protocol):
 
     async def _resolve_session(
         self, request: dict
-    ) -> tuple[Optional[UserSession], Optional[dict]]:
+    ) -> tuple[UserSession | None, dict | None]:
         """Resolve the session a request refers to, enforcing access.
 
         A request naming this connection's own session needs no token; any
@@ -335,7 +334,7 @@ class ShellProtocol(asyncio.Protocol):
         self._agent_manager = None
         self._intent_kernel = None
 
-    def _kernel_for(self, session: Optional[UserSession]) -> Kernel:
+    def _kernel_for(self, session: UserSession | None) -> Kernel:
         """Kernel bound to `session`, reusing this connection's when it is ours."""
         if session is not None and session is self._session:
             return self.kernel
@@ -350,7 +349,7 @@ class ShellProtocol(asyncio.Protocol):
                 continue
             asyncio.create_task(self._process(line))
 
-    def connection_lost(self, exc: Optional[Exception]) -> None:
+    def connection_lost(self, exc: Exception | None) -> None:
         self.transport = None
 
     async def _resolve_confirmation(self, request: ConfirmationRequest) -> str:
@@ -369,7 +368,7 @@ class ShellProtocol(asyncio.Protocol):
         )
         try:
             return await asyncio.wait_for(fut, timeout=120.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return "skip"
         finally:
             self._pending_confirmations.pop(request.node_id, None)
@@ -425,7 +424,7 @@ class ShellProtocol(asyncio.Protocol):
                         resolver=self._resolve_confirmation,
                     )
                     await self._send(response)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - boundary catch
                 await self._send({"ok": False, "error": str(e)})
             return
 
@@ -455,7 +454,7 @@ class ShellProtocol(asyncio.Protocol):
                         "session_token": token,
                     }
                 )
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - boundary catch
                 await self._send({"ok": False, "error": str(e)})
             return
 
@@ -604,7 +603,7 @@ class ShellProtocol(asyncio.Protocol):
                         "error": "Session token budget exhausted. Login again to reset.",
                     }
                 )
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - boundary catch
                 await self._send({"ok": False, "error": str(e)})
             return
 
@@ -649,7 +648,7 @@ class ShellProtocol(asyncio.Protocol):
         tool_name: str,
         method_name: str,
         tool_args: dict,
-        session: Optional[UserSession] = None,
+        session: UserSession | None = None,
     ) -> dict:
         """Instantiate a registered service tool class and call the named method."""
         kernel = self.kernel if session is None else self._kernel_for(session)
@@ -687,7 +686,7 @@ class ShellProtocol(asyncio.Protocol):
                 "ok": False,
                 "error": f"Bad args for {tool_name}.{method_name}: {e}",
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             return {"ok": False, "error": f"{tool_name}.{method_name} failed: {e}"}
 
     def _tool_schema(self, tool_name: str) -> dict:
@@ -763,13 +762,13 @@ class SocketServer:
             self.tcp_port = 18792
         else:
             self.tcp_port = tcp_port
-        self.bound_tcp_port: Optional[int] = None
-        self._session_manager: Optional[SessionManager] = None
+        self.bound_tcp_port: int | None = None
+        self._session_manager: SessionManager | None = None
         # session_id -> access token, shared by every client connection
         self._session_tokens: dict[str, str] = {}
-        self._kernel: Optional[Kernel] = None
-        self._unix_server: Optional[asyncio.Server] = None
-        self._tcp_server: Optional[asyncio.Server] = None
+        self._kernel: Kernel | None = None
+        self._unix_server: asyncio.Server | None = None
+        self._tcp_server: asyncio.Server | None = None
         self._shutdown_event = asyncio.Event()
         self._started_event = asyncio.Event()
 
@@ -841,7 +840,7 @@ class SocketServer:
 
         await self._shutdown_event.wait()
 
-    async def shutdown(self, sig: Optional[signal.Signals] = None) -> None:
+    async def shutdown(self, sig: signal.Signals | None = None) -> None:
         if sig is not None:
             name = sig.name if hasattr(sig, "name") else str(sig)
             print(f"\nShutdown requested ({name})…", flush=True)
@@ -868,7 +867,7 @@ class SocketServer:
         print("Shell bridge stopped.", flush=True)
 
 
-def parse_cli_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse the socket server's command-line options."""
     parser = argparse.ArgumentParser(description="Bantu-OS socket server")
     parser.add_argument(
@@ -894,7 +893,7 @@ def parse_cli_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-async def main(argv: Optional[list[str]] = None) -> None:
+async def main(argv: list[str] | None = None) -> None:
     args = parse_cli_args(argv)
     server = SocketServer(
         unix_path=args.socket,

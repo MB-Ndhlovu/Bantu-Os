@@ -3,7 +3,7 @@ Base API - Abstract base class for API integrations.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional
+from typing import Any
 
 import aiohttp
 
@@ -11,10 +11,10 @@ import aiohttp
 class BaseAPI(ABC):
     """Base class for API integrations."""
 
-    def __init__(self, base_url: str, api_key: Optional[str] = None):
+    def __init__(self, base_url: str, api_key: str | None = None):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
-        self.session: Optional[aiohttp.ClientSession] = None
+        self.session: aiohttp.ClientSession | None = None
 
     async def __aenter__(self):
         self.session = aiohttp.ClientSession()
@@ -28,10 +28,10 @@ class BaseAPI(ABC):
         self,
         method: str,
         endpoint: str,
-        params: Optional[Dict[str, Any]] = None,
-        json_data: Optional[Dict[str, Any]] = None,
-        headers: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        params: dict[str, Any] | None = None,
+        json_data: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """Make an HTTP request to the API."""
         if not self.session:
             raise RuntimeError("API client not initialized. Use async with statement.")
@@ -56,4 +56,3 @@ class BaseAPI(ABC):
     @abstractmethod
     async def test_connection(self) -> bool:
         """Test the API connection."""
-        pass

@@ -89,7 +89,7 @@ def parse_tool_calls(text: str):
         name, args_json = m.groups()
         try:
             args = json.loads(args_json)
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             args = {}
         results.append({"name": name, "args": args})
     return results
@@ -104,7 +104,7 @@ async def run_tools_sync(kernel: Kernel, calls, max_iterations=5):
         try:
             result = kernel.use_tool(call["name"], **call["args"])
             results.append((call["name"], result))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary catch
             results.append((call["name"], {"error": str(exc)}))
     return results
 
@@ -119,7 +119,7 @@ async def run_tools_async(kernel: Kernel, calls, max_iterations=5):
             raw = kernel.use_tool(call["name"], **call["args"])
             result = await raw if hasattr(raw, "__await__") else raw
             outcomes.append((call["name"], result))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary catch
             outcomes.append((call["name"], {"error": str(exc)}))
     return outcomes
 

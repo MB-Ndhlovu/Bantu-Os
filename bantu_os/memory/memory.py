@@ -15,7 +15,7 @@ Helpers:
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -28,8 +28,8 @@ class Memory:
 
     def __init__(
         self,
-        store: Optional[VectorStore] = None,
-        embeddings: Optional[EmbeddingsProvider] = None,
+        store: VectorStore | None = None,
+        embeddings: EmbeddingsProvider | None = None,
         dim: int = 768,
         vector_db: Any = None,
         knowledge_graph: Any = None,
@@ -52,7 +52,7 @@ class Memory:
         self,
         query: str,
         embedding: np.ndarray,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> str:
         """Store a memory vector with associated text and metadata.
         'query' is saved as the document text for later recall/explanation.
@@ -66,7 +66,7 @@ class Memory:
         )
 
     async def store_text(
-        self, text: str, metadata: Optional[Dict[str, Any]] = None
+        self, text: str, metadata: dict[str, Any] | None = None
     ) -> str:
         """Convenience: embed and store text."""
         if not self.embeddings:
@@ -74,7 +74,7 @@ class Memory:
         vecs = await self.embeddings.embed([text])
         return self.store_memory(query=text, embedding=vecs[0], metadata=metadata)
 
-    async def retrieve_memory(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
+    async def retrieve_memory(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
         """Embed the query and return top-k similar memories."""
         if not self.embeddings:
             raise RuntimeError("Embeddings provider not configured for Memory")

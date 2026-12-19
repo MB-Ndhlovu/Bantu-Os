@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
-from typing import Any, Iterable, Optional
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -13,11 +13,11 @@ from .goal_tree import GoalNode, GoalStatus, GoalTree
 class PlannedGoalNode(BaseModel):
     id: str
     text: str
-    tool: Optional[str] = None
+    tool: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     requires: list[str] = Field(default_factory=list)
     destructive: bool = False
-    children: list["PlannedGoalNode"] = Field(default_factory=list)
+    children: list[PlannedGoalNode] = Field(default_factory=list)
 
     class Config:
         extra = "forbid"
@@ -27,7 +27,7 @@ class PlannedGoalPlan(BaseModel):
     root_goal: str
     steps: list[PlannedGoalNode] = Field(default_factory=list)
     clarification_needed: bool = False
-    clarification_question: Optional[str] = None
+    clarification_question: str | None = None
 
     class Config:
         extra = "forbid"
@@ -108,7 +108,7 @@ class GoalPlanner:
             results = await self.memory.retrieve_memory(
                 goal_text, top_k=self.memory_top_k
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return []
 
         snippets: list[str] = []
@@ -194,7 +194,7 @@ class GoalPlanner:
                 result = await self.llm_manager.generate(
                     messages=messages, temperature=0.2
                 )
-            except Exception:  # noqa: BLE001 — any provider failure falls back
+            except Exception:  # noqa: BLE001 - boundary catch
                 # Provider unavailable (missing key, network error, ...):
                 # fall back to the local single-step plan.
                 return self._fallback_tree(goal_text, context or {})
@@ -277,7 +277,7 @@ class GoalPlanner:
         return GoalTree(root=root, root_goal=goal_text, context=context)
 
     @staticmethod
-    def _is_destructive(text: str, tool: Optional[str]) -> bool:
+    def _is_destructive(text: str, tool: str | None) -> bool:
         haystack = f"{text} {tool or ''}".lower()
         return any(
             token in haystack

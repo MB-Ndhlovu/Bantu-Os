@@ -6,11 +6,12 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 
 class ScheduleType(Enum):
@@ -41,13 +42,13 @@ class ScheduledTask:
     schedule_type: str
     schedule_value: str  # cron expr, interval secs, or ISO datetime
     action: str  # command or function reference
-    params: Dict[str, Any] = field(default_factory=dict)
+    params: dict[str, Any] = field(default_factory=dict)
     status: str = "pending"
     created_at: str = ""
-    next_run: Optional[str] = None
-    last_run: Optional[str] = None
+    next_run: str | None = None
+    last_run: str | None = None
     run_count: int = 0
-    error: Optional[str] = None
+    error: str | None = None
 
     def __post_init__(self):
         if not self.created_at:
@@ -62,7 +63,7 @@ class SchedulerService:
     Persisted to SQLite for system resilience.
     """
 
-    def __init__(self, db_path: Optional[str] = None):
+    def __init__(self, db_path: str | None = None):
         if db_path is None:
             db_path = str(Path("/home/workspace/bantu_os/data/scheduler.db"))
 
@@ -71,7 +72,7 @@ class SchedulerService:
 
         self.db_path = db_path
         self._lock = threading.Lock()
-        self._callbacks: Dict[str, Callable] = {}
+        self._callbacks: dict[str, Callable] = {}
         self._running = False
 
         self._init_db()
@@ -84,7 +85,7 @@ class SchedulerService:
         """Stop scheduling new work without deleting persisted tasks."""
         self._running = False
 
-    def health_check(self) -> Dict[str, Any]:
+    def health_check(self) -> dict[str, Any]:
         """Return scheduler lifecycle and persistence health."""
         try:
             with self._lock:
@@ -144,9 +145,9 @@ class SchedulerService:
         *,
         schedule_type: str = "once",
         schedule_value: str = "",
-        task_id: Optional[str] = None,
-        params: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        task_id: str | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Schedule a new task."""
         import uuid
 
@@ -190,7 +191,7 @@ class SchedulerService:
 
         return asdict(task)
 
-    def cancel(self, task_id: str) -> Dict[str, Any]:
+    def cancel(self, task_id: str) -> dict[str, Any]:
         """Cancel a scheduled task."""
         with self._lock:
             conn = sqlite3.connect(self.db_path)
@@ -216,7 +217,7 @@ class SchedulerService:
             "timestamp": datetime.now().isoformat(),
         }
 
-    def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
+    def get_task(self, task_id: str) -> dict[str, Any] | None:
         """Get task details by ID."""
         with self._lock:
             conn = sqlite3.connect(self.db_path)
@@ -242,7 +243,7 @@ class SchedulerService:
             "error": row[11],
         }
 
-    def list_tasks(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_tasks(self, status: str | None = None) -> list[dict[str, Any]]:
         """List all tasks, optionally filtered by status."""
         with self._lock:
             conn = sqlite3.connect(self.db_path)
@@ -275,7 +276,7 @@ class SchedulerService:
             for r in rows
         ]
 
-    def get_pending_tasks(self) -> List[Dict[str, Any]]:
+    def get_pending_tasks(self) -> list[dict[str, Any]]:
         """Get tasks that are due to run."""
         now = datetime.now().isoformat()
         with self._lock:
@@ -309,8 +310,8 @@ class SchedulerService:
         self,
         task_id: str,
         status: str,
-        result: Optional[str] = None,
-        error: Optional[str] = None,
+        result: str | None = None,
+        error: str | None = None,
     ) -> None:
         """Record a task execution."""
         now = datetime.now().isoformat()
@@ -356,7 +357,7 @@ class SchedulerService:
             conn.commit()
             conn.close()
 
-    def get_task_history(self, task_id: str, limit: int = 20) -> List[Dict[str, Any]]:
+    def get_task_history(self, task_id: str, limit: int = 20) -> list[dict[str, Any]]:
         """Get execution history for a task."""
         with self._lock:
             conn = sqlite3.connect(self.db_path)
@@ -384,13 +385,13 @@ class SchedulerService:
         """Register a callback function for a task."""
         self._callbacks[task_id] = callback
 
-    def get_callback(self, task_id: str) -> Optional[Callable]:
+    def get_callback(self, task_id: str) -> Callable | None:
         """Get registered callback for a task."""
         return self._callbacks.get(task_id)
 
     def _calculate_next_run(
         self, schedule_type: str, schedule_value: str
-    ) -> Optional[str]:
+    ) -> str | None:
         """Calculate next run time based on schedule type and value."""
         now = datetime.now()
 
@@ -425,7 +426,6 @@ class SchedulerService:
     def _log_operation(self, operation: str, task_id: str, details: Any) -> None:
         """Log scheduler operations."""
         # Could integrate with main logging system
-        pass
 
     def cleanup_old_runs(self, days: int = 30) -> int:
         """Clean up old task run records."""
@@ -440,7 +440,7 @@ class SchedulerService:
 
         return deleted
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get scheduler statistics."""
         with self._lock:
             conn = sqlite3.connect(self.db_path)

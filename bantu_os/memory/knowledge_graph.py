@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass
@@ -15,7 +14,7 @@ class KGNode:
     id: str
     label: str
     properties: dict = field(default_factory=dict)
-    embedding: Optional[list[float]] = None
+    embedding: list[float] | None = None
     created_at: float = field(default_factory=time.time)
 
 
@@ -35,9 +34,7 @@ class KnowledgeGraph:
         self._edges: dict[str, KGEdge] = {}
         self._outgoing: dict[str, list[str]] = {}  # node_id -> list of edge_ids
 
-    def add_node(
-        self, id: str, label: str, properties: Optional[dict] = None
-    ) -> KGNode:
+    def add_node(self, id: str, label: str, properties: dict | None = None) -> KGNode:
         node = KGNode(id=id, label=label, properties=properties or {})
         self._nodes[id] = node
         self._outgoing.setdefault(id, [])
@@ -49,7 +46,7 @@ class KnowledgeGraph:
         from_id: str,
         to_id: str,
         relation: str,
-        properties: Optional[dict] = None,
+        properties: dict | None = None,
         weight: float = 1.0,
     ) -> KGEdge:
         if from_id not in self._nodes or to_id not in self._nodes:
@@ -73,7 +70,7 @@ class KnowledgeGraph:
         self._outgoing.setdefault(from_id, []).append(id)
         return edge
 
-    def get_node(self, id: str) -> Optional[KGNode]:
+    def get_node(self, id: str) -> KGNode | None:
         return self._nodes.get(id)
 
     def get_edges_from(self, node_id: str) -> list[KGEdge]:
@@ -101,9 +98,10 @@ class KnowledgeGraph:
                 results.append(node)
 
             for edge in self.get_edges_from(node_id):
-                if edge.relation == relation or relation == "*":
-                    if edge.to_id not in visited:
-                        queue.append((edge.to_id, depth + 1))
+                if (
+                    edge.relation == relation or relation == "*"
+                ) and edge.to_id not in visited:
+                    queue.append((edge.to_id, depth + 1))
 
         return results
 

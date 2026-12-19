@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Bantu-OS Memory Layer — ChromaDB Integration
 
@@ -13,7 +12,7 @@ import logging
 import os
 import sqlite3
 import time
-from typing import Any, Optional
+from typing import Any
 
 # ChromaDB (persistent vector store)
 try:
@@ -141,8 +140,8 @@ class ChromaStore:
         self,
         embedding: list[float],
         text: str,
-        metadata: Optional[dict[str, Any]] = None,
-        uid: Optional[str] = None,
+        metadata: dict[str, Any] | None = None,
+        uid: str | None = None,
     ) -> str:
         uid = uid or f"mem_{int(time.time() * 1000)}"
         meta = (metadata or {}).copy()
@@ -162,7 +161,7 @@ class ChromaStore:
         self,
         query_embedding: list[float],
         top_k: int = 5,
-        filter_meta: Optional[dict[str, Any]] = None,
+        filter_meta: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         if self._coll is None:
             return []
@@ -174,7 +173,7 @@ class ChromaStore:
                 where=filter_meta,
                 include=["documents", "metadatas", "distances"],
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return []
 
         if not results or not results.get("ids"):
@@ -204,7 +203,7 @@ class ChromaStore:
         try:
             self._coll.delete(ids=[uid])
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return False
 
     def count(self) -> int:

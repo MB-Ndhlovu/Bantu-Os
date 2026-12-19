@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from ...config import settings
 from ...memory import EmbeddingsProvider, Memory, OpenAIEmbeddingsProvider
@@ -43,12 +44,12 @@ class Kernel:
         self,
         model_name: str = "default",
         provider: str = "openrouter",
-        provider_model: Optional[str] = None,
-        api_key: Optional[str] = None,
-        tools: Optional[Dict[str, Callable[..., Any]]] = None,
+        provider_model: str | None = None,
+        api_key: str | None = None,
+        tools: dict[str, Callable[..., Any]] | None = None,
         # Optional memory integration
-        memory: Optional[Memory] = None,
-        memory_embeddings_provider: Optional[EmbeddingsProvider] = None,
+        memory: Memory | None = None,
+        memory_embeddings_provider: EmbeddingsProvider | None = None,
         memory_top_k: int = 3,
     ) -> None:
         self.llm = LLMManager()
@@ -67,10 +68,10 @@ class Kernel:
         self.llm.set_active_model(model_name)
 
         # Simple tool registry: name -> callable
-        self.tools: Dict[str, Callable[..., Any]] = tools or {}
+        self.tools: dict[str, Callable[..., Any]] = tools or {}
 
         # Optional Memory integration (kept disabled unless configured)
-        self.memory: Optional[Memory] = memory
+        self.memory: Memory | None = memory
         self.memory_top_k = memory_top_k
         if self.memory and memory_embeddings_provider is not None:
             self.memory.set_embeddings_provider(memory_embeddings_provider)
@@ -85,7 +86,9 @@ class Kernel:
                     api_key=api_key or settings.LLM_API_KEY
                 )
                 self.memory.set_embeddings_provider(provider)
-            except Exception:
+            except (  # noqa: S110 - boundary catch
+                Exception  # noqa: BLE001 - boundary catch
+            ):
                 # Silently skip if embedding provider cannot be initialized
                 pass
 
@@ -96,10 +99,10 @@ class Kernel:
     async def process_input(
         self,
         text: str,
-        system_prompt: Optional[str] = None,
-        context: Optional[List[ChatMessage]] = None,
+        system_prompt: str | None = None,
+        context: list[ChatMessage] | None = None,
         temperature: float = 0.7,
-        max_tokens: Optional[int] = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
     ) -> str:
         """Convenience method: build messages from raw text and generate.
@@ -109,7 +112,7 @@ class Kernel:
         - context: optional prior messages in ChatMessage format
         Returns model text output.
         """
-        messages: List[ChatMessage] = []
+        messages: list[ChatMessage] = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         if context:
@@ -135,7 +138,9 @@ class Kernel:
                                 "content": f"Relevant memory items (most similar first):\n{mem_block}",
                             }
                         )
-            except Exception:
+            except (  # noqa: S110 - boundary catch
+                Exception  # noqa: BLE001 - boundary catch
+            ):
                 # If memory retrieval fails, continue without it
                 pass
 
@@ -155,7 +160,9 @@ class Kernel:
                 await self.memory.store_text(text)
                 if output_text:
                     await self.memory.store_text(output_text)
-            except Exception:
+            except (  # noqa: S110 - boundary catch
+                Exception  # noqa: BLE001 - boundary catch
+            ):
                 # Ignore memory store failures
                 pass
 
@@ -163,9 +170,9 @@ class Kernel:
 
     async def generate_response(
         self,
-        messages: List[ChatMessage],
+        messages: list[ChatMessage],
         temperature: float = 0.7,
-        max_tokens: Optional[int] = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
     ) -> GenerateResult:
         """Low-level method: pass chat messages directly to the model."""
@@ -202,7 +209,7 @@ class Kernel:
             return await result
         return result
 
-    async def run_tool_calls(self, calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    async def run_tool_calls(self, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Execute a list of tool calls and return outcomes.
 
         ``calls`` is a list of dicts with required key ``name`` and
@@ -252,14 +259,14 @@ class Kernel:
                 raw = self.tools[name](**args)
                 resolved = await raw if hasattr(raw, "__await__") else raw
                 outcomes.append({"name": name, "result": resolved})
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - boundary catch
                 outcomes.append({"name": name, "error": str(exc)})
         return outcomes
 
     @staticmethod
-    def _parse_tool_calls(text: str) -> List[Dict[str, Any]]:
+    def _parse_tool_calls(text: str) -> list[dict[str, Any]]:
         """Extract tool calls with dotted names and nested JSON arguments."""
-        calls: List[Dict[str, Any]] = []
+        calls: list[dict[str, Any]] = []
         cursor = 0
         while True:
             match = _TOOL_CALL_START_RE.search(text, cursor)
@@ -291,7 +298,7 @@ class Kernel:
                         if depth == 0:
                             end = index + 1
                             break
-            close = text.find(_TOOL_CALL_END, end if end > start else start)
+            close = text.find(_TOOL_CALL_END, max(start, end))
             raw_args = text[start:end] if end > start else ""
             try:
                 parsed_args = json.loads(raw_args)
@@ -307,10 +314,10 @@ class Kernel:
     async def agentic_loop(
         self,
         text: str,
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
         max_iterations: int = 5,
         temperature: float = 0.7,
-        max_tokens: Optional[int] = None,
+        max_tokens: int | None = None,
     ) -> str:
         """Agentic loop: generate -> detect tool calls -> execute -> re-prompt.
 
@@ -328,7 +335,7 @@ class Kernel:
         Returns:
             Final text response after all tool calls are resolved.
         """
-        messages: List[ChatMessage] = []
+        messages: list[ChatMessage] = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
 

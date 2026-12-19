@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -19,7 +19,7 @@ class HTTPResponse:
     """HTTP response container."""
 
     status: int
-    headers: Dict[str, str]
+    headers: dict[str, str]
     body: str
     url: str
     elapsed_ms: float
@@ -36,7 +36,7 @@ class NetworkService:
     def __init__(self, timeout: int = 30, max_response_size: int = 5_000_000):
         self.timeout = timeout
         self.max_response_size = max_response_size
-        self._request_log: List[Dict[str, Any]] = []
+        self._request_log: list[dict[str, Any]] = []
         self._running = False
         self._blocked_hosts: set = set()
         self._allowed_hosts: set = {
@@ -53,7 +53,7 @@ class NetworkService:
         """Stop the network service and clear transient request state."""
         self._running = False
 
-    def health_check(self) -> Dict[str, Any]:
+    def health_check(self) -> dict[str, Any]:
         """Return network-service lifecycle health without external I/O."""
         return {
             "status": "ok" if self._running else "stopped",
@@ -65,8 +65,8 @@ class NetworkService:
         self,
         url: str,
         *,
-        headers: Optional[Dict[str, str]] = None,
-        timeout: Optional[int] = None,
+        headers: dict[str, str] | None = None,
+        timeout: int | None = None,
     ) -> HTTPResponse:
         """Perform HTTP GET request."""
         self._check_url_allowed(url)
@@ -108,7 +108,7 @@ class NetworkService:
                 url=url,
                 elapsed_ms=round((datetime.now() - start).total_seconds() * 1000, 2),
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             self._log_request("GET", url, 0, error=str(e))
             return HTTPResponse(
                 status=0,
@@ -121,11 +121,11 @@ class NetworkService:
     def http_post(
         self,
         url: str,
-        data: Optional[str] = None,
+        data: str | None = None,
         *,
-        json_data: Optional[Dict] = None,
-        headers: Optional[Dict[str, str]] = None,
-        timeout: Optional[int] = None,
+        json_data: dict | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int | None = None,
     ) -> HTTPResponse:
         """Perform HTTP POST request."""
         self._check_url_allowed(url)
@@ -176,7 +176,7 @@ class NetworkService:
                 url=url,
                 elapsed_ms=round((datetime.now() - start).total_seconds() * 1000, 2),
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             self._log_request("POST", url, 0, error=str(e))
             return HTTPResponse(
                 status=0,
@@ -191,11 +191,11 @@ class NetworkService:
         method: str,
         url: str,
         *,
-        data: Optional[str] = None,
-        json_data: Optional[Dict] = None,
-        headers: Optional[Dict[str, str]] = None,
-        timeout: Optional[int] = None,
-    ) -> Dict[str, Any]:
+        data: str | None = None,
+        json_data: dict | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int | None = None,
+    ) -> dict[str, Any]:
         """Generic HTTP request method."""
         if method.upper() == "GET":
             return self.http_get(url, headers=headers, timeout=timeout).__dict__
@@ -206,7 +206,7 @@ class NetworkService:
         else:
             raise NotImplementedError(f"HTTP method {method} not implemented")
 
-    def check_url(self, url: str) -> Dict[str, Any]:
+    def check_url(self, url: str) -> dict[str, Any]:
         """Check if URL is reachable and get basic info."""
         try:
             result = self.http_get(url)
@@ -217,7 +217,7 @@ class NetworkService:
                 "elapsed_ms": result.elapsed_ms,
                 "timestamp": datetime.now().isoformat(),
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             return {
                 "url": url,
                 "reachable": False,
@@ -225,7 +225,7 @@ class NetworkService:
                 "timestamp": datetime.now().isoformat(),
             }
 
-    def dns_lookup(self, hostname: str) -> Dict[str, Any]:
+    def dns_lookup(self, hostname: str) -> dict[str, Any]:
         """Perform DNS lookup."""
         start = datetime.now()
 
@@ -259,7 +259,7 @@ class NetworkService:
                 "timestamp": datetime.now().isoformat(),
             }
 
-    def check_port(self, host: str, port: int, *, timeout: int = 5) -> Dict[str, Any]:
+    def check_port(self, host: str, port: int, *, timeout: int = 5) -> dict[str, Any]:
         """Check if a port is open on a host."""
         start = datetime.now()
 
@@ -280,7 +280,7 @@ class NetworkService:
                 "elapsed_ms": round(elapsed, 2),
                 "timestamp": datetime.now().isoformat(),
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             return {
                 "host": host,
                 "port": port,
@@ -289,7 +289,7 @@ class NetworkService:
                 "timestamp": datetime.now().isoformat(),
             }
 
-    def ping(self, host: str, *, count: int = 1, timeout: int = 5) -> Dict[str, Any]:
+    def ping(self, host: str, *, count: int = 1, timeout: int = 5) -> dict[str, Any]:
         """Ping a host using socket connection."""
         import time
 
@@ -311,7 +311,7 @@ class NetworkService:
                     results.append({"success": True, "time_ms": round(elapsed, 2)})
                 else:
                     results.append({"success": False, "time_ms": None})
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - boundary catch
                 results.append({"success": False, "error": str(e)})
 
         return {
@@ -323,7 +323,7 @@ class NetworkService:
             "timestamp": datetime.now().isoformat(),
         }
 
-    def get_local_ip(self) -> Dict[str, Any]:
+    def get_local_ip(self) -> dict[str, Any]:
         """Get local IP address."""
         try:
             # Create a socket to determine local IP
@@ -336,13 +336,13 @@ class NetworkService:
                 "local_ip": local_ip,
                 "timestamp": datetime.now().isoformat(),
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             return {
                 "error": str(e),
                 "timestamp": datetime.now().isoformat(),
             }
 
-    def get_public_ip(self) -> Dict[str, Any]:
+    def get_public_ip(self) -> dict[str, Any]:
         """Get public IP address via external service."""
         try:
             result = self.http_get("https://api.ipify.org?format=json")
@@ -356,13 +356,13 @@ class NetworkService:
                 ),
                 "timestamp": datetime.now().isoformat(),
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             return {
                 "error": str(e),
                 "timestamp": datetime.now().isoformat(),
             }
 
-    def check_connectivity(self) -> Dict[str, Any]:
+    def check_connectivity(self) -> dict[str, Any]:
         """Report basic internet connectivity without raising network errors."""
         result = self.http_get("https://example.com")
         return {
@@ -380,7 +380,7 @@ class NetworkService:
         """Add a host to the blocked list."""
         self._blocked_hosts.add(host)
 
-    def get_request_log(self) -> List[Dict[str, Any]]:
+    def get_request_log(self) -> list[dict[str, Any]]:
         """Get history of network requests."""
         return self._request_log.copy()
 
@@ -393,7 +393,7 @@ class NetworkService:
             raise PermissionError(f"Host blocked: {host}")
 
     def _log_request(
-        self, method: str, url: str, status: int, error: Optional[str] = None
+        self, method: str, url: str, status: int, error: str | None = None
     ) -> None:
         self._request_log.append(
             {
@@ -405,7 +405,7 @@ class NetworkService:
             }
         )
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get network service statistics."""
         return {
             "total_requests": len(self._request_log),

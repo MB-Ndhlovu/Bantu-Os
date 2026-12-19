@@ -6,8 +6,9 @@ Each tool carries name, description, parameters, and a handler callable.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -39,16 +40,16 @@ class Tool:
 
     name: str
     description: str
-    params: List[ToolParam] = field(default_factory=list)
-    handler: Optional[Callable[..., Any]] = None
+    params: list[ToolParam] = field(default_factory=list)
+    handler: Callable[..., Any] | None = None
 
     # ------------------------------------------------------------------
     # LLM-friendly serialisation (OpenAI function-calling style)
     # ------------------------------------------------------------------
-    def to_function_schema(self) -> Dict[str, Any]:
+    def to_function_schema(self) -> dict[str, Any]:
         """Return an OpenAI-style function-calling schema for this tool."""
-        properties: Dict[str, Any] = {}
-        required: List[str] = []
+        properties: dict[str, Any] = {}
+        required: list[str] = []
 
         for p in self.params:
             type_map = {
@@ -82,7 +83,7 @@ class Tool:
 # ------------------------------------------------------------------
 # Built-in tool definitions (schema only — handlers wired in engine.py)
 # ------------------------------------------------------------------
-BUILTIN_TOOLS: List[Tool] = [
+BUILTIN_TOOLS: list[Tool] = [
     Tool(
         name="read_file",
         description="Read the full text content of a file. Use this when you need to inspect source code, configs, or documents.",

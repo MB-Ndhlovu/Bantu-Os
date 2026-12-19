@@ -45,7 +45,7 @@ def socket_server():
     proc = subprocess.Popen(
         [sys.executable, "-m", "bantu_os.core.socket_server"],
         env=env,
-        stdout=open(KERNEL_LOG, "w"),
+        stdout=open(KERNEL_LOG, "w"),  # noqa: SIM115 - log lives for child
         stderr=subprocess.STDOUT,
     )
 
@@ -88,7 +88,7 @@ def socket_server():
         proc.wait()
 
     for name in ["socket_server", "python.*bantu_os"]:
-        subprocess.run(["pkill", "-f", name], capture_output=True)
+        subprocess.run(["pkill", "-f", name], capture_output=True, check=False)
     if os.path.exists(SOCKET_PATH):
         os.unlink(SOCKET_PATH)
 
@@ -103,7 +103,7 @@ def send_json_unix(obj: dict, timeout: float = 10.0) -> dict:
     while True:
         try:
             chunk = sock.recv(4096)
-        except socket.timeout:
+        except TimeoutError:
             break
         if not chunk:
             break
@@ -161,7 +161,7 @@ class TestProtocol:
                 data += chunk
                 if b"\n" in data:
                     break
-        except socket.timeout:
+        except TimeoutError:
             pass
         sock.close()
         resp = json.loads(data.decode().strip())
@@ -382,6 +382,7 @@ class TestRustShellBinary:
             text=True,
             timeout=5,
             cwd=str(PROJECT_ROOT),
+            check=False,
         )
         assert "Bantu-OS Shell" in proc.stdout or proc.returncode == 0
 
@@ -394,6 +395,7 @@ class TestRustShellBinary:
             text=True,
             timeout=10,
             cwd=str(PROJECT_ROOT),
+            check=False,
         )
         # The shell connects to /tmp/bantu.sock by default (hardcoded in main.rs)
         # Our test uses /tmp/bantu-e2e.sock, so we check stderr for socket error

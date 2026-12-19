@@ -6,7 +6,7 @@ import json
 import secrets
 import time
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 
 class APIKeyStore:
@@ -24,7 +24,7 @@ class APIKeyStore:
 
     def __init__(self, storage_path: str | Path = "/etc/bantu/api_keys.json") -> None:
         self._path = Path(storage_path)
-        self._cache: Dict[str, Dict[str, Any]] = {}
+        self._cache: dict[str, dict[str, Any]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -33,7 +33,7 @@ class APIKeyStore:
             return
         try:
             self._cache = json.loads(self._path.read_text())
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             self._cache = {}
 
     def _save(self) -> None:
@@ -56,11 +56,9 @@ class APIKeyStore:
         entry = self._cache.get(h)
         if entry is None:
             return False
-        if entry.get("expires_at") and entry["expires_at"] < time.time():
-            return False
-        return True
+        return not (entry.get("expires_at") and entry["expires_at"] < time.time())
 
-    async def get_key_info(self, key: str) -> Dict[str, Any]:
+    async def get_key_info(self, key: str) -> dict[str, Any]:
         """Return metadata about a key (no secrets)."""
         h = self._hash_key(key)
         entry = self._cache.get(h, {})
@@ -79,13 +77,13 @@ class APIKeyStore:
         rate_limit: int = 60,
         label: str = "",
         expires_at: float | None = None,
-    ) -> tuple[str, Dict[str, Any]]:
+    ) -> tuple[str, dict[str, Any]]:
         """Create a new API key. Returns (full_key, metadata)."""
         key_id = f"key_{secrets.token_hex(4)}"
         full_key = f"bnta_{secrets.token_urlsafe(24)}"
         h = self._hash_key(full_key)
 
-        entry: Dict[str, Any] = {
+        entry: dict[str, Any] = {
             "key_id": key_id,
             "created_at": time.time(),
             "tier": tier,
@@ -108,7 +106,7 @@ class APIKeyStore:
             return True
         return False
 
-    async def list_keys(self) -> list[Dict[str, Any]]:
+    async def list_keys(self) -> list[dict[str, Any]]:
         """List all keys (metadata only, no secrets)."""
         return [
             {

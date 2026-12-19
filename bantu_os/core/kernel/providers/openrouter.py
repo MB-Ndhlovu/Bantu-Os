@@ -8,7 +8,7 @@ via an OpenAI-compatible API.
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import aiohttp
 
@@ -51,14 +51,14 @@ class OpenRouterProvider(LLMProvider):
 
     async def generate(
         self,
-        messages: List[ChatMessage],
+        messages: list[ChatMessage],
         temperature: float = 0.7,
-        max_tokens: Optional[int] = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
     ) -> GenerateResult:
         api_key = self._require_api_key()
         url = f"{self.base_url.rstrip('/')}/chat/completions"
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
@@ -74,11 +74,11 @@ class OpenRouterProvider(LLMProvider):
         }
 
         timeout = aiohttp.ClientTimeout(total=120)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(url, json=payload, headers=headers) as resp:
-                resp.raise_for_status()
-                data = await resp.json()
-                text = (
-                    data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                )
-                return GenerateResult(text=text, raw=data)
+        async with (
+            aiohttp.ClientSession(timeout=timeout) as session,
+            session.post(url, json=payload, headers=headers) as resp,
+        ):
+            resp.raise_for_status()
+            data = await resp.json()
+            text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+            return GenerateResult(text=text, raw=data)

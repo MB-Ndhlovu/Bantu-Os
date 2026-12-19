@@ -19,7 +19,6 @@ import time
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Optional
 
 import psutil
 
@@ -71,10 +70,10 @@ class ServiceState(Enum):
 class ServiceHandle:
     name: str
     state: ServiceState = ServiceState.STOPPED
-    pid: Optional[int] = None
-    started_at: Optional[float] = None
+    pid: int | None = None
+    started_at: float | None = None
     restarts: int = 0
-    last_error: Optional[str] = None
+    last_error: str | None = None
     healthy: bool = False
 
 
@@ -91,8 +90,8 @@ class ServiceManager:
 
     def __init__(self) -> None:
         self._services: dict[str, ServiceHandle] = {}
-        self._kernel: Optional[Kernel] = None
-        self._kernel_handle: Optional[ServiceHandle] = None
+        self._kernel: Kernel | None = None
+        self._kernel_handle: ServiceHandle | None = None
         self._shutdown = asyncio.Event()
         self._restart_policy = {"max_restarts": 3, "restart_delay": 5.0}
         self._auth = AuthService() if _AUTH_AVAILABLE else None
@@ -158,7 +157,7 @@ class ServiceManager:
                 await asyncio.wait_for(proc.wait(), timeout=5.0)
             except psutil.NoSuchProcess:
                 pass
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 try:
                     proc.kill()
                 except psutil.NoSuchProcess:

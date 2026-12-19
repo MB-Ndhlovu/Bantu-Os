@@ -6,7 +6,7 @@ Nodes and edges stored as dicts. Supports add, query, traverse.
 from __future__ import annotations
 
 import uuid
-from typing import Any, Optional
+from typing import Any
 
 
 class KnowledgeGraph:
@@ -16,7 +16,7 @@ class KnowledgeGraph:
         self.nodes: dict[str, dict[str, Any]] = {}
         self.edges: list[dict[str, str]] = []
 
-    def add_node(self, label: str, properties: Optional[dict[str, Any]] = None) -> str:
+    def add_node(self, label: str, properties: dict[str, Any] | None = None) -> str:
         node_id = str(uuid.uuid4())[:8]
         self.nodes[node_id] = {
             "id": node_id,
@@ -30,8 +30,8 @@ class KnowledgeGraph:
         from_id: str,
         to_id: str,
         relation: str,
-        properties: Optional[dict[str, Any]] = None,
-    ) -> Optional[str]:
+        properties: dict[str, Any] | None = None,
+    ) -> str | None:
         if from_id not in self.nodes or to_id not in self.nodes:
             return None
         edge_id = str(uuid.uuid4())[:8]
@@ -47,7 +47,7 @@ class KnowledgeGraph:
         return edge_id
 
     def query(
-        self, label: Optional[str] = None, relation: Optional[str] = None
+        self, label: str | None = None, relation: str | None = None
     ) -> list[dict[str, Any]]:
         results = []
         for node in self.nodes.values():
@@ -86,7 +86,7 @@ class KnowledgeGraph:
 
 
 # Default instance
-_default_graph: Optional[KnowledgeGraph] = None
+_default_graph: KnowledgeGraph | None = None
 
 
 def get_graph() -> KnowledgeGraph:
@@ -96,11 +96,11 @@ def get_graph() -> KnowledgeGraph:
     return _default_graph
 
 
-def add_node(label: str, properties: Optional[dict[str, Any]] = None) -> str:
+def add_node(label: str, properties: dict[str, Any] | None = None) -> str:
     return get_graph().add_node(label, properties)
 
 
-def add_edge(from_label: str, to_label: str, relation: str) -> Optional[str]:
+def add_edge(from_label: str, to_label: str, relation: str) -> str | None:
     g = get_graph()
     from_nodes = g.query(label=from_label)
     to_nodes = g.query(label=to_label)
@@ -109,5 +109,5 @@ def add_edge(from_label: str, to_label: str, relation: str) -> Optional[str]:
     return g.add_edge(from_nodes[0]["id"], to_nodes[0]["id"], relation)
 
 
-def query(label: Optional[str] = None) -> list[dict[str, Any]]:
+def query(label: str | None = None) -> list[dict[str, Any]]:
     return get_graph().query(label=label)

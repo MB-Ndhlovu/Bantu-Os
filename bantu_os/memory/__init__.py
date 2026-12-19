@@ -9,11 +9,11 @@ from .memory import Memory
 from .vector_db import VectorDB
 
 __all__ = [
-    "VectorDB",
+    "EmbeddingsProvider",
     "KnowledgeGraph",
     "Memory",
-    "VectorStore",
-    "VectorDBStore",
-    "EmbeddingsProvider",
     "OpenAIEmbeddingsProvider",
+    "VectorDB",
+    "VectorDBStore",
+    "VectorStore",
 ]

@@ -12,21 +12,19 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
-def _http_get_json(
-    url: str, headers: Optional[Dict[str, str]] = None
-) -> Dict[str, Any]:
+def _http_get_json(url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
     req = Request(url, headers=headers or {"User-Agent": "bantu-os/0.1"})
     with urlopen(req, timeout=20) as resp:  # nosec - simple GET for public APIs
         data = resp.read()
     return json.loads(data.decode("utf-8", errors="replace"))
 
 
-def _format_results(items: List[Dict[str, str]], limit: int) -> str:
+def _format_results(items: list[dict[str, str]], limit: int) -> str:
     lines = []
     for i, it in enumerate(items[:limit], start=1):
         title = it.get("title") or it.get("text") or "(no title)"
@@ -39,7 +37,7 @@ def _format_results(items: List[Dict[str, str]], limit: int) -> str:
     return "\n".join(lines) if lines else "No results."
 
 
-def web_search(query: str, *, api_key: Optional[str] = None, limit: int = 5) -> str:
+def web_search(query: str, *, api_key: str | None = None, limit: int = 5) -> str:
     """Search the web and return a concise list of results as text.
 
     Prefers SerpAPI if an API key is available, else falls back to
@@ -56,7 +54,7 @@ def web_search(query: str, *, api_key: Optional[str] = None, limit: int = 5) -> 
         }
         url = f"https://serpapi.com/search.json?{urlencode(params)}"
         data = _http_get_json(url)
-        items: List[Dict[str, str]] = []
+        items: list[dict[str, str]] = []
         for r in data.get("organic_results", [])[:limit]:
             items.append(
                 {
@@ -83,7 +81,7 @@ def web_search(query: str, *, api_key: Optional[str] = None, limit: int = 5) -> 
     if abstract:
         items.append({"title": "Summary", "snippet": abstract, "link": abstract_url})
 
-    def _collect_topics(topics: List[Dict[str, Any]]) -> None:
+    def _collect_topics(topics: list[dict[str, Any]]) -> None:
         for t in topics:
             if "Topics" in t:
                 _collect_topics(t["Topics"])  # nested groups

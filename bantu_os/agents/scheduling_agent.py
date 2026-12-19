@@ -13,7 +13,6 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Optional
 
 from bantu_os.config import settings
 
@@ -54,9 +53,7 @@ class SchedulingAgent:
         _ensure_db(self.db_path)
 
     # -------------------- Public API --------------------
-    def add_event(
-        self, title: str, when_str: str, now: Optional[datetime] = None
-    ) -> int:
+    def add_event(self, title: str, when_str: str, now: datetime | None = None) -> int:
         when_dt = parse_natural_time(when_str, now=now)
         if when_dt is None:
             raise ValueError(f"Could not parse time from: {when_str}")
@@ -68,12 +65,12 @@ class SchedulingAgent:
             conn.commit()
             return int(cur.lastrowid)
 
-    def list_events(self) -> List[Event]:
+    def list_events(self) -> list[Event]:
         with sqlite3.connect(self.db_path) as conn:
             cur = conn.execute(
                 "SELECT id, title, when_ts FROM events ORDER BY when_ts ASC"
             )
-            out: List[Event] = []
+            out: list[Event] = []
             for row in cur.fetchall():
                 out.append(Event(id=row[0], title=row[1], when_ts=row[2]))
             return out
@@ -102,7 +99,7 @@ def _apply_ampm(hour: int, ampm: str) -> int:
     return hour if hour == 12 else hour + 12
 
 
-def parse_natural_time(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
+def parse_natural_time(text: str, now: datetime | None = None) -> datetime | None:
     """Parse a small subset of natural language times. Returns local datetime.
 
     Supported examples:
@@ -121,7 +118,9 @@ def parse_natural_time(text: str, now: Optional[datetime] = None) -> Optional[da
         try:
             dt = datetime.fromisoformat(f"{m.group('date')} {m.group('time')}")
             return dt
-        except Exception:
+        except (  # noqa: S110 - boundary catch
+            Exception  # noqa: BLE001 - boundary catch
+        ):
             pass
 
     # in X minutes/hours

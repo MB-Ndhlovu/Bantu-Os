@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -22,12 +22,12 @@ class VectorStore(ABC):
 
     @abstractmethod
     def add(
-        self, vector: np.ndarray, metadata: Dict[str, Any], text: Optional[str] = None
+        self, vector: np.ndarray, metadata: dict[str, Any], text: str | None = None
     ) -> str:
         raise NotImplementedError
 
     @abstractmethod
-    def search(self, query_vector: np.ndarray, top_k: int = 5) -> List[Dict[str, Any]]:
+    def search(self, query_vector: np.ndarray, top_k: int = 5) -> list[dict[str, Any]]:
         raise NotImplementedError
 
     @abstractmethod
@@ -42,16 +42,16 @@ class VectorStore(ABC):
 class VectorDBStore(VectorStore):
     """Adapter over the existing VectorDB class."""
 
-    def __init__(self, dim: int = 768, db: Optional[VectorDB] = None):
+    def __init__(self, dim: int = 768, db: VectorDB | None = None):
         self.db = db or VectorDB(dim=dim)
         self.dim = self.db.dim
 
     def add(
-        self, vector: np.ndarray, metadata: Dict[str, Any], text: Optional[str] = None
+        self, vector: np.ndarray, metadata: dict[str, Any], text: str | None = None
     ) -> str:
         return self.db.add(embedding=vector, metadata=metadata, text=text or "")
 
-    def search(self, query_vector: np.ndarray, top_k: int = 5) -> List[Dict[str, Any]]:
+    def search(self, query_vector: np.ndarray, top_k: int = 5) -> list[dict[str, Any]]:
         return self.db.query(query_embedding=query_vector, top_k=top_k)
 
     def get(self, record_id: str) -> Any:
@@ -70,12 +70,12 @@ try:
     import chromadb
 
     HAS_CHROMADB = True
-except Exception:
+except Exception:  # noqa: BLE001 - boundary catch
     HAS_CHROMADB = False
 
 
-def _chroma_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
-    normalized: Dict[str, Any] = {}
+def _chroma_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    normalized: dict[str, Any] = {}
     for key, value in metadata.items():
         if isinstance(value, (dict, list, tuple)):
             normalized[key] = json.dumps(value, separators=(",", ":"), sort_keys=True)
@@ -117,7 +117,7 @@ class ChromaVectorStore(VectorStore):
             self._fallback = VectorDB(dim=dim)
 
     def add(
-        self, vector: np.ndarray, metadata: Dict[str, Any], text: Optional[str] = None
+        self, vector: np.ndarray, metadata: dict[str, Any], text: str | None = None
     ) -> str:
         if self._coll is not None:
             import time
@@ -134,7 +134,7 @@ class ChromaVectorStore(VectorStore):
             return uid
         return self._fallback.add(vector=vector, metadata=metadata, text=text)
 
-    def search(self, query_vector: np.ndarray, top_k: int = 5) -> List[Dict[str, Any]]:
+    def search(self, query_vector: np.ndarray, top_k: int = 5) -> list[dict[str, Any]]:
         if self._coll is not None:
             try:
                 results = self._coll.query(
@@ -142,7 +142,7 @@ class ChromaVectorStore(VectorStore):
                     n_results=top_k,
                     include=["documents", "metadatas", "distances"],
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001 - boundary catch
                 return []
             if not results or not results.get("ids") or not results["ids"][0]:
                 return []
@@ -179,7 +179,9 @@ class ChromaVectorStore(VectorStore):
                         "text": r["documents"][0],
                         "metadata": r["metadatas"][0],
                     }
-            except Exception:
+            except (  # noqa: S110 - boundary catch
+                Exception  # noqa: BLE001 - boundary catch
+            ):
                 pass
             return None
         return self._fallback.get(record_id)
@@ -206,6 +208,6 @@ class ChromaVectorStore(VectorStore):
             try:
                 self._coll.delete(ids=[record_id])
                 return True
-            except Exception:
+            except Exception:  # noqa: BLE001 - boundary catch
                 return False
         return self._fallback.delete(record_id)

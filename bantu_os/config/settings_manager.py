@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 from . import settings as runtime_settings
 
@@ -22,7 +22,7 @@ DEFAULT_CONFIG_PATH = Path(__file__).parent / "settings.json"
 @dataclass
 class SettingsManager:
     path: Path = field(default_factory=lambda: DEFAULT_CONFIG_PATH)
-    data: Dict[str, Any] = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)
 
     def load(self) -> None:
         if not self.path.exists():
@@ -36,7 +36,7 @@ class SettingsManager:
             return
         try:
             self.data = json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             # Fallback to sane defaults if file is corrupt
             self.data = {
                 "default_llm": runtime_settings.DEFAULT_LLM_MODEL,
