@@ -3,7 +3,7 @@
 
 Usage:
     bantu-admin status              Show all services
-    bantu-admin start <service>     Start a service (kernel|shell)
+    bantu-admin start <service>     Start a service (kernel|shell|api)
     bantu-admin stop <service>      Stop a service
     bantu-admin restart <service>   Restart a service
     bantu-admin logs <service>      Show last 100 log lines
@@ -11,7 +11,20 @@ Usage:
     bantu-admin shutdown            Shutdown the daemon
     bantu-admin --help              Show this help
 
-Requires the service_manager daemon to be running.
+Requires the service_manager daemon (bantu_os/services/service_manager.py) to be
+running. The wire contract lives in that module's docstring:
+
+  request:  {"cmd": "<verb>"} or {"cmd": "<verb>", "service": "<name>"}
+  success:  {"ok": true,  "result": {...}}
+  failure:  {"ok": false, "error": "<message>"}
+
+  status   → result: {"services": {<name>: {"running", "pid", "log", "socket"}}}
+  start    → result: {"service", "status": "running", "message": "<n> started"}
+  stop     → result: {"service", "status": "stopped", "message": "<n> stopped"}
+  restart  → result: {"service", "status": "running", "message": "<n> restarted"}
+  logs     → result: {"service", "lines": [str, ...], "count": int}
+  ping     → result: "pong"
+  shutdown → result: {"message": "shutting down"}
 """
 
 from __future__ import annotations
@@ -23,16 +36,17 @@ import sys
 
 SOCK_PATH = "/tmp/bantu-admin.sock"
 TIMEOUT = 5.0
+SERVICES = ["kernel", "shell", "api"]
 
 
-def send_command(cmd: str, arg: str | None = None) -> dict:
+def send_command(cmd: str, service: str | None = None) -> dict:
     """Send a JSON command to the admin socket and return the response."""
-    payload = {"cmd": cmd, "arg": arg}
-    if arg:
-        payload["arg"] = arg
+    payload: dict = {"cmd": cmd}
+    if service:
+        payload["service"] = service
 
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(TIMEOUT)
         sock.connect(SOCK_PATH)
         sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
@@ -44,25 +58,33 @@ def send_command(cmd: str, arg: str | None = None) -> dict:
                 break
             data += chunk
         return json.loads(data.decode("utf-8"))
-    except FileNotFoundError:
+    except (FileNotFoundError, ConnectionRefusedError):
         return {"ok": False, "error": f"Daemon not running at {SOCK_PATH}"}
-    except socket.timeout:
+    except TimeoutError:
         return {"ok": False, "error": "Daemon timeout"}
     except json.JSONDecodeError:
         return {"ok": False, "error": "Invalid response from daemon"}
     except Exception as e:
         return {"ok": False, "error": str(e)}
+    finally:
+        sock.close()
 
 
-def print_status(status: dict) -> None:
-    """Pretty-print service status."""
+def print_status(services: dict) -> None:
+    """Pretty-print the ``services`` map from a status response."""
     print(f"{'Service':<12} {'PID':<8} {'Running':<10} {'Socket/Log'}")
     print("-" * 60)
-    for name, info in status.items():
-        pid = info.get("pid", "—")
+    for name, info in services.items():
+        pid = info.get("pid") or "—"
         running = "🟢 yes" if info.get("running") else "🔴 no"
-        socket_info = info.get("socket") or info.get("log", "—")
-        print(f"{name:<12} {str(pid):<8} {running:<10} {socket_info}")
+        socket_info = info.get("socket") or info.get("log") or "—"
+        print(f"{name:<12} {pid!s:<8} {running:<10} {socket_info}")
+
+
+def fail(resp: dict) -> None:
+    """Print the error from a failed response and exit non-zero."""
+    print(f"Error: {resp.get('error', 'unknown error')}", file=sys.stderr)
+    sys.exit(1)
 
 
 def main() -> None:
@@ -74,21 +96,16 @@ def main() -> None:
     sub.add_parser("status", help="Show service status")
     sub.add_parser("ping", help="Ping the daemon")
 
-    start = sub.add_parser("start", help="Start a service")
-    start.add_argument("service", choices=["kernel", "shell"], help="Service to start")
-
-    stop = sub.add_parser("stop", help="Stop a service")
-    stop.add_argument("service", choices=["kernel", "shell"], help="Service to stop")
-
-    restart = sub.add_parser("restart", help="Restart a service")
-    restart.add_argument(
-        "service", choices=["kernel", "shell"], help="Service to restart"
-    )
+    for verb, help_text in (
+        ("start", "Start a service"),
+        ("stop", "Stop a service"),
+        ("restart", "Restart a service"),
+    ):
+        p = sub.add_parser(verb, help=help_text)
+        p.add_argument("service", choices=SERVICES, help=f"Service to {verb}")
 
     logs = sub.add_parser("logs", help="Show service logs (last 100 lines)")
-    logs.add_argument(
-        "service", choices=["kernel", "shell"], help="Service whose logs to show"
-    )
+    logs.add_argument("service", choices=SERVICES, help="Service whose logs to show")
 
     sub.add_parser("shutdown", help="Shutdown the daemon")
 
@@ -108,56 +125,58 @@ def main() -> None:
     if args.cmd == "status":
         resp = send_command("status")
         if not resp.get("ok"):
-            print(f"Error: {resp.get('error')}", file=sys.stderr)
-            sys.exit(1)
-        print_status(resp["result"])
+            fail(resp)
+        print_status(resp["result"]["services"])
 
     elif args.cmd == "ping":
         resp = send_command("ping")
-        if resp.get("ok"):
-            print("Daemon is alive")
-        else:
-            print(f"Error: {resp.get('error')}", file=sys.stderr)
-            sys.exit(1)
+        if not resp.get("ok"):
+            fail(resp)
+        print("Daemon is alive")
 
     elif args.cmd == "logs":
         resp = send_command("logs", args.service)
         if not resp.get("ok"):
-            print(f"Error: {resp.get('error')}", file=sys.stderr)
-            sys.exit(1)
-        print(resp["result"])
+            fail(resp)
+        print("\n".join(resp["result"]["lines"]))
 
     elif args.cmd in ("start", "stop", "restart"):
         resp = send_command(args.cmd, args.service)
         if not resp.get("ok"):
-            print(f"Error: {resp.get('error')}", file=sys.stderr)
-            sys.exit(1)
-        print(resp["result"])
+            fail(resp)
+        print(resp["result"]["message"])
 
     elif args.cmd == "shutdown":
         resp = send_command("shutdown")
-        print(resp.get("result", "Daemon shutdown"))
-        sys.exit(0 if resp.get("ok") else 1)
+        if not resp.get("ok"):
+            fail(resp)
+        print(resp["result"]["message"])
+        sys.exit(0)
 
     elif args.cmd == "user-add":
         resp = send_command("user_add", args.username)
         if not resp.get("ok"):
-            print(f"Error: {resp.get('error')}", file=sys.stderr)
-            sys.exit(1)
-        print(resp["result"])
+            fail(resp)
+        print(
+            resp["result"]["message"]
+            if isinstance(resp["result"], dict)
+            else resp["result"]
+        )
 
     elif args.cmd == "user-rm":
         resp = send_command("user_rm", args.username)
         if not resp.get("ok"):
-            print(f"Error: {resp.get('error')}", file=sys.stderr)
-            sys.exit(1)
-        print(resp["result"])
+            fail(resp)
+        print(
+            resp["result"]["message"]
+            if isinstance(resp["result"], dict)
+            else resp["result"]
+        )
 
     elif args.cmd == "users":
         resp = send_command("users")
         if not resp.get("ok"):
-            print(f"Error: {resp.get('error')}", file=sys.stderr)
-            sys.exit(1)
+            fail(resp)
         print(resp["result"])
 
 
