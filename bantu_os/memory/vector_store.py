@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
+from .chroma_store import open_collection
 from .vector_db import VectorDB  # existing simple in-memory DB
 
 
@@ -99,10 +100,14 @@ class ChromaVectorStore(VectorStore):
     ) -> None:
         self.dim = dim
         self._collection_name = collection
+        self._path = path
+        self._distance_fn = distance_fn
         if HAS_CHROMADB:
             os.makedirs(path, exist_ok=True)
             self._client = chromadb.PersistentClient(path=path)
-            self._coll = self._client.get_or_create_collection(
+            self._coll = open_collection(
+                self._client,
+                path,
                 name=collection,
                 metadata={"hnsw:space": distance_fn},
             )
@@ -187,9 +192,11 @@ class ChromaVectorStore(VectorStore):
     def clear(self) -> None:
         if self._coll is not None:
             self._client.delete_collection(name=self._collection_name)
-            self._coll = self._client.get_or_create_collection(
+            self._coll = open_collection(
+                self._client,
+                self._path,
                 name=self._collection_name,
-                metadata={"hnsw:space": "cosine"},
+                metadata={"hnsw:space": self._distance_fn},
             )
         else:
             self._fallback.vectors.clear()
