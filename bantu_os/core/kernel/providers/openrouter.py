@@ -39,10 +39,15 @@ class OpenRouterProvider(LLMProvider):
         self.base_url: str = kwargs.get("base_url") or os.getenv(
             "OPENROUTER_BASE_URL", self.DEFAULT_BASE_URL
         )
+        # Missing API key is validated at call time (see _require_api_key) so
+        # the kernel can boot without credentials.
+
+    def _require_api_key(self) -> str:
         if not self.api_key:
-            raise ValueError(
+            raise RuntimeError(
                 "OpenRouter API key not provided. Set OPENROUTER_API_KEY or pass api_key."
             )
+        return self.api_key
 
     async def generate(
         self,
@@ -51,6 +56,7 @@ class OpenRouterProvider(LLMProvider):
         max_tokens: Optional[int] = None,
         **kwargs: Any,
     ) -> GenerateResult:
+        api_key = self._require_api_key()
         url = f"{self.base_url.rstrip('/')}/chat/completions"
         payload: Dict[str, Any] = {
             "model": self.model,
@@ -61,7 +67,7 @@ class OpenRouterProvider(LLMProvider):
             payload["max_tokens"] = max_tokens
 
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "HTTP-Referer": "https://bantu-os.local",
             "X-Title": "Bantu OS",
