@@ -284,11 +284,12 @@ class ShellProtocol(asyncio.Protocol):
     def intent_kernel(self) -> IntentKernel:
         if self._intent_kernel is None:
             kernel = self.kernel
+            agent_manager = self.agent_manager
             self._intent_kernel = IntentKernel(
-                agent_manager=self.agent_manager,
+                agent_manager=agent_manager,
                 planner=GoalPlanner(
-                    llm_manager=None,
-                    available_tools=getattr(self.agent_manager, "tools", {}).keys(),
+                    llm_manager=getattr(kernel, "llm", None),
+                    available_tools=getattr(agent_manager, "tools", {}).keys(),
                     memory=getattr(kernel, "memory", None),
                     memory_top_k=getattr(kernel, "memory_top_k", 3),
                 ),

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Mapping
 from typing import Any, Iterable, Optional
 
 from pydantic import BaseModel, Field, ValidationError
@@ -120,12 +122,60 @@ class GoalPlanner:
                 snippets.append(snippet)
         return snippets
 
+    def _llm_ready(self) -> bool:
+        """True when the configured LLM manager can actually produce a plan.
+
+        A bare ``LLMManager`` is created by the kernel even without credentials,
+        and its provider raises at call time. Check the active model and the
+        provider's key up front so an unconfigured kernel plans locally instead
+        of paying for a failing round trip.
+        """
+        llm = self.llm_manager
+        if llm is None or not hasattr(llm, "generate"):
+            return False
+        if hasattr(llm, "active_model"):
+            active = getattr(llm, "active_model", None)
+            models = getattr(llm, "models", None)
+            if not active:
+                return False
+            if isinstance(models, Mapping):
+                provider = models.get(active)
+                if provider is None:
+                    return False
+                if hasattr(provider, "api_key") and not provider.api_key:
+                    return False
+        return True
+
+    @staticmethod
+    def _result_text(result: Any) -> str:
+        """Extract the completion text from a GenerateResult (dict or object)."""
+        if isinstance(result, Mapping):
+            text = result.get("text", "")
+        else:
+            text = getattr(result, "text", "")
+        return "" if text is None else str(text)
+
+    @staticmethod
+    def _parse_plan_json(text: str) -> Any:
+        """Parse plan JSON, tolerating markdown code fences or surrounding prose."""
+        raw = (text or "").strip()
+        if raw.startswith("```"):
+            raw = re.sub(r"^```[A-Za-z0-9_-]*\s*", "", raw)
+            raw = re.sub(r"\s*```$", "", raw)
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            start, end = raw.find("{"), raw.rfind("}")
+            if start != -1 and end > start:
+                return json.loads(raw[start : end + 1])
+            raise
+
     async def decompose(
         self,
         goal_text: str,
         context: dict[str, Any] | None = None,
     ) -> GoalTree:
-        if self.llm_manager is None or not hasattr(self.llm_manager, "generate"):
+        if not self._llm_ready():
             return self._fallback_tree(goal_text, context or {})
 
         validation_error: str | None = None
@@ -144,13 +194,25 @@ class GoalPlanner:
                 result = await self.llm_manager.generate(
                     messages=messages, temperature=0.2
                 )
-                payload = json.loads(result.get("text", "{}"))
+            except Exception:  # noqa: BLE001 — any provider failure falls back
+                # Provider unavailable (missing key, network error, ...):
+                # fall back to the local single-step plan.
+                return self._fallback_tree(goal_text, context or {})
+            try:
+                payload = self._parse_plan_json(self._result_text(result))
                 plan = PlannedGoalPlan.parse_obj(payload)
+            except (json.JSONDecodeError, ValidationError) as exc:
+                # Model didn't return usable plan JSON; ask again, then fall
+                # back to a local plan if it never complies.
+                validation_error = str(exc)
+                continue
+            try:
                 self._validate_plan(plan)
-                return self._plan_to_tree(plan, context or {})
-            except (json.JSONDecodeError, ValidationError, ValueError) as exc:
+            except ValueError as exc:
                 validation_error = str(exc)
                 last_error = exc
+                continue
+            return self._plan_to_tree(plan, context or {})
 
         if last_error is not None:
             raise ValueError(f"Could not build goal plan: {last_error}")
