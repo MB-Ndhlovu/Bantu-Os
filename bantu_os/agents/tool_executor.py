@@ -3,21 +3,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 
 class ToolExecutor:
     """Dispatches tool calls to registered Python service functions."""
 
     def __init__(self) -> None:
-        self._tools: Dict[str, Callable[..., Any]] = {}
+        self._tools: dict[str, Callable[..., Any]] = {}
 
     def register(self, name: str, fn: Callable[..., Any]) -> None:
         self._tools[name] = fn
 
-    def execute(
-        self, tool: str, args: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
+    def execute(self, tool: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         args = args or {}
         if tool not in self._tools:
             return {"success": False, "error": f"Unknown tool: {tool}"}
@@ -26,7 +25,7 @@ class ToolExecutor:
             return {"success": True, "result": result}
         except TypeError as e:
             return {"success": False, "error": f"Bad args for {tool}: {e}"}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             return {"success": False, "error": str(e)}
 
     def list_tools(self) -> list[str]:
@@ -65,7 +64,7 @@ def tool_process_list() -> list[dict]:
     return [{"pid": p} for p in range(1, 32768) if os.path.exists(f"/proc/{p}")]
 
 
-def tool_memory_store(text: str, meta: Optional[dict] = None) -> str:
+def tool_memory_store(text: str, meta: dict | None = None) -> str:
     return f"Stored: {text[:50]}..."
 
 
@@ -75,7 +74,7 @@ def tool_network_get(url: str) -> dict:
     try:
         with urllib.request.urlopen(url, timeout=10) as r:
             return {"status": 200, "body": r.read().decode()[:500]}
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - boundary catch
         return {"status": 0, "error": str(e)}
 
 

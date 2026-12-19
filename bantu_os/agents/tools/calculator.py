@@ -61,5 +61,7 @@ def calculate(expression: str) -> Any:
                 ast.comprehension,
             ),
         ):
-            raise ValueError("Disallowed syntax in expression")
+            raise ValueError(  # noqa: TRY004 - ValueError is the documented error
+                "Disallowed syntax in expression"
+            )
     return _eval(tree.body)  # type: ignore[arg-type]

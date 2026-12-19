@@ -16,10 +16,9 @@ Notes:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
 
 
-def list_files(path: str, recursive: bool = False) -> List[str]:
+def list_files(path: str, recursive: bool = False) -> list[str]:
     p = Path(path)
     if not p.exists() or not p.is_dir():
         raise FileNotFoundError(f"Not a directory: {path}")

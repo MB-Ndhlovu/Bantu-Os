@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 from uuid import uuid4
 
 
@@ -20,7 +20,7 @@ class RetryRecord:
     reason: str
     attempted_plan: str = ""
     error: str = ""
-    attempted_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    attempted_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -31,12 +31,12 @@ class RetryRecord:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "RetryRecord":
+    def from_dict(cls, data: dict[str, Any]) -> RetryRecord:
         attempted_at = data.get("attempted_at")
         if isinstance(attempted_at, str):
             attempted_at_dt = datetime.fromisoformat(attempted_at)
         else:
-            attempted_at_dt = datetime.now(timezone.utc)
+            attempted_at_dt = datetime.now(UTC)
         return cls(
             reason=str(data.get("reason", "")),
             attempted_plan=str(data.get("attempted_plan", "")),
@@ -50,21 +50,21 @@ class GoalNode:
     text: str
     level: int = 0
     status: GoalStatus = GoalStatus.PENDING
-    tool: Optional[str] = None
-    tool_params: Optional[dict[str, Any]] = None
-    result: Optional[str] = None
-    error: Optional[str] = None
+    tool: str | None = None
+    tool_params: dict[str, Any] | None = None
+    result: str | None = None
+    error: str | None = None
     retry_count: int = 0
     retry_history: list[RetryRecord] = field(default_factory=list)
-    children: list["GoalNode"] = field(default_factory=list)
-    parent_id: Optional[str] = None
+    children: list[GoalNode] = field(default_factory=list)
+    parent_id: str | None = None
     requires: list[str] = field(default_factory=list)
     destructive: bool = False
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    completed_at: Optional[datetime] = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    completed_at: datetime | None = None
     id: str = field(default_factory=lambda: uuid4().hex)
 
-    def add_child(self, child: "GoalNode") -> "GoalNode":
+    def add_child(self, child: GoalNode) -> GoalNode:
         child.parent_id = self.id
         child.level = self.level + 1
         self.children.append(child)
@@ -73,15 +73,15 @@ class GoalNode:
     def is_leaf(self) -> bool:
         return not self.children
 
-    def mark_done(self, result: Optional[str] = None) -> None:
+    def mark_done(self, result: str | None = None) -> None:
         self.status = GoalStatus.DONE
         self.result = result
-        self.completed_at = datetime.now(timezone.utc)
+        self.completed_at = datetime.now(UTC)
 
     def mark_failed(self, error: str) -> None:
         self.status = GoalStatus.FAILED
         self.error = error
-        self.completed_at = datetime.now(timezone.utc)
+        self.completed_at = datetime.now(UTC)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -106,7 +106,7 @@ class GoalNode:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GoalNode":
+    def from_dict(cls, data: dict[str, Any]) -> GoalNode:
         created_at = data.get("created_at")
         completed_at = data.get("completed_at")
         node = cls(
@@ -128,7 +128,7 @@ class GoalNode:
             created_at=(
                 datetime.fromisoformat(created_at)
                 if isinstance(created_at, str)
-                else datetime.now(timezone.utc)
+                else datetime.now(UTC)
             ),
             completed_at=(
                 datetime.fromisoformat(completed_at)
@@ -147,9 +147,9 @@ class GoalTree:
     root: GoalNode
     root_goal: str = ""
     clarification_needed: bool = False
-    clarification_question: Optional[str] = None
+    clarification_question: str | None = None
     context: dict[str, Any] = field(default_factory=dict)
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
         if not self.root_goal:
@@ -180,7 +180,7 @@ class GoalTree:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GoalTree":
+    def from_dict(cls, data: dict[str, Any]) -> GoalTree:
         created_at = data.get("created_at")
         return cls(
             root=GoalNode.from_dict(data["root"]),
@@ -191,6 +191,6 @@ class GoalTree:
             created_at=(
                 datetime.fromisoformat(created_at)
                 if isinstance(created_at, str)
-                else datetime.now(timezone.utc)
+                else datetime.now(UTC)
             ),
         )

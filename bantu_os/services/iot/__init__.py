@@ -38,12 +38,11 @@ Usage:
 
 from __future__ import annotations
 
-
 import asyncio
 import os
 import time
+from typing import Any
 from urllib.parse import urlparse
-from typing import Any, Dict, Optional
 
 from bantu_os.services.service_base import ServiceBase
 
@@ -59,11 +58,11 @@ except ImportError:  # pragma: no cover
 
 # ─── Device Registry (in-memory for Phase 3, upgrade to SQLite later) ────────
 
-_DEVICE_REGISTRY: Dict[str, Dict[str, Any]] = {}
+_DEVICE_REGISTRY: dict[str, dict[str, Any]] = {}
 
 
 def _register_device(
-    device_id: str, name: str, device_type: str, metadata: Dict[str, Any]
+    device_id: str, name: str, device_type: str, metadata: dict[str, Any]
 ) -> None:
     _DEVICE_REGISTRY[device_id] = {
         "device_id": device_id,
@@ -76,18 +75,18 @@ def _register_device(
     }
 
 
-def _device_status(device_id: str) -> Optional[Dict[str, Any]]:
+def _device_status(device_id: str) -> dict[str, Any] | None:
     return _DEVICE_REGISTRY.get(device_id)
 
 
 # ─── Sensor Data Store (simple in-memory time-series for Phase 3) ───────────
 
-_SENSOR_STORE: Dict[str, list] = {}
+_SENSOR_STORE: dict[str, list] = {}
 
 
 def _ingest_reading(
     device_id: str, sensor_type: str, value: Any, unit: str
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     ts = time.time()
     entry = {
         "ts": ts,
@@ -119,9 +118,9 @@ class _MQTTClient:
     def __init__(
         self,
         broker_url: str,
-        username: Optional[str] = None,
-        password: Optional[str] = None,
-        client_id: Optional[str] = None,
+        username: str | None = None,
+        password: str | None = None,
+        client_id: str | None = None,
     ) -> None:
         if not _MQTT_AVAILABLE:
             raise OSError("paho-mqtt not installed. Run: pip install paho-mqtt")
@@ -152,7 +151,7 @@ class _MQTTClient:
 
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
-        self._messages: Dict[str, list] = {}
+        self._messages: dict[str, list] = {}
 
     def _on_connect(self, client, userdata, flags, rc) -> None:
         self._connected = rc == 0
@@ -194,7 +193,7 @@ class _MQTTClient:
     def is_connected(self) -> bool:
         return self._connected
 
-    def publish(self, topic: str, payload: str, qos: int = 0) -> Dict[str, Any]:
+    def publish(self, topic: str, payload: str, qos: int = 0) -> dict[str, Any]:
         if not self._connected:
             raise OSError("MQTT client not connected. Call connect() first.")
         info = self._client.publish(topic, payload.encode(), qos=qos)
@@ -234,7 +233,7 @@ class IoTService(ServiceBase):
 
     def __init__(self) -> None:
         super().__init__(name="iot")
-        self._client: Optional[_MQTTClient] = None
+        self._client: _MQTTClient | None = None
 
     # ─── MQTT connection ──────────────────────────────────────────────────────
 
@@ -247,7 +246,7 @@ class IoTService(ServiceBase):
             self._client = _MQTTClient(broker, username, password, client_id)
         return self._client
 
-    def health_check(self) -> Dict[str, Any]:
+    def health_check(self) -> dict[str, Any]:
         try:
             client = self._get_client()
             return {
@@ -263,14 +262,14 @@ class IoTService(ServiceBase):
             return {"status": "degraded", "service": self.name, "error": str(e)}
 
     @property
-    def tool_schema(self) -> Dict[str, Any]:
+    def tool_schema(self) -> dict[str, Any]:
         from bantu_os.services.iot import schemas as _schemas
 
         return _schemas.TOOL_SCHEMAS
 
     async def use_tool_async(
-        self, tool_name: str, params: Dict[str, Any]
-    ) -> Dict[str, Any]:
+        self, tool_name: str, params: dict[str, Any]
+    ) -> dict[str, Any]:
         dispatch = {
             "iot_publish_message": self.iot_publish_message,
             "iot_subscribe": self.iot_subscribe,
@@ -290,7 +289,7 @@ class IoTService(ServiceBase):
         topic: str,
         payload: str,
         qos: int = 0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Publish a message to an MQTT topic.
 
@@ -312,7 +311,9 @@ class IoTService(ServiceBase):
                 "topic must be a non-empty publish topic without wildcards"
             )
         if not isinstance(payload, str):
-            raise ValueError("payload must be a string")
+            raise ValueError(  # noqa: TRY004 - documented validation error
+                "payload must be a string"
+            )
         if qos not in {0, 1, 2}:
             raise ValueError("qos must be 0, 1, or 2")
         if not _MQTT_AVAILABLE:
@@ -330,7 +331,7 @@ class IoTService(ServiceBase):
         topic: str,
         qos: int = 0,
         timeout: float = 5.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Subscribe to an MQTT topic and collect messages for ``timeout`` seconds.
 
@@ -364,7 +365,7 @@ class IoTService(ServiceBase):
         except Exception as e:
             raise OSError(f"MQTT subscribe failed: {e}") from e
 
-    async def iot_list_devices(self) -> Dict[str, Any]:
+    async def iot_list_devices(self) -> dict[str, Any]:
         """
         List all registered IoT devices.
 
@@ -379,8 +380,8 @@ class IoTService(ServiceBase):
         device_id: str,
         name: str,
         device_type: str,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """
         Register a new IoT device with Bantu-OS.
 
@@ -399,7 +400,7 @@ class IoTService(ServiceBase):
     async def iot_get_device_status(
         self,
         device_id: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Get the current status of a registered device.
 
@@ -420,7 +421,7 @@ class IoTService(ServiceBase):
         sensor_type: str,
         value: Any,
         unit: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Ingest a sensor reading into the time-series store.
 

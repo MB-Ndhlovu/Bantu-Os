@@ -4,7 +4,7 @@ LLM Manager - Handles loading and managing language models.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 # Provider interfaces
 from .providers.base import ChatMessage, GenerateResult, LLMProvider
@@ -22,8 +22,8 @@ class LLMManager:
 
     def __init__(self) -> None:
         # Mapping of model_name -> provider instance
-        self.models: Dict[str, LLMProvider] = {}
-        self.active_model: Optional[str] = None
+        self.models: dict[str, LLMProvider] = {}
+        self.active_model: str | None = None
 
     def _build_provider(self, provider: str, model: str, **kwargs: Any) -> LLMProvider:
         provider_key = provider.lower()
@@ -66,15 +66,15 @@ class LLMManager:
             return True
         return False
 
-    def list_models(self) -> List[str]:
+    def list_models(self) -> list[str]:
         """List available model names in the manager."""
         return list(self.models.keys())
 
     async def generate(
         self,
-        messages: List[ChatMessage],
+        messages: list[ChatMessage],
         temperature: float = 0.7,
-        max_tokens: Optional[int] = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
     ) -> GenerateResult:
         """Generate a response using the active model provider."""

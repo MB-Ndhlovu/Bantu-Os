@@ -25,7 +25,7 @@ Supported networks:
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, ClassVar
 
 from web3 import AsyncWeb3
 
@@ -38,7 +38,7 @@ class CryptoWalletService:
     """
 
     # Chain ID → RPC URL env var
-    RPC_CHAIN_IDS: dict[int, str] = {
+    RPC_CHAIN_IDS: ClassVar[dict[int, str]] = {
         1: "ETHEREUM_RPC_URL",
         137: "POLYGON_RPC_URL",
         8453: "BASE_RPC_URL",
@@ -46,7 +46,7 @@ class CryptoWalletService:
     }
 
     # Chain name → chain ID
-    NETWORK_CHAIN_IDS: dict[str, int] = {
+    NETWORK_CHAIN_IDS: ClassVar[dict[str, int]] = {
         "ethereum": 1,
         "polygon": 137,
         "base": 8453,
@@ -69,7 +69,7 @@ class CryptoWalletService:
             return self._chain_rpcs[chain_id]
         if self._rpc_url:
             return self._rpc_url
-        raise EnvironmentError(
+        raise OSError(
             f"No RPC URL configured for network '{network}'. "
             f"Set ETHEREUM_RPC_URL or one of "
             f"{list(self._chain_rpcs.values())}."
@@ -96,7 +96,7 @@ class CryptoWalletService:
                 results["networks"][network] = (
                     "ok" if w3.is_connected else "disconnected"
                 )
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - boundary catch
                 results["networks"][network] = f"error: {e}"
         return results
 
@@ -240,7 +240,7 @@ class CryptoWalletService:
             ``{'tx_hash': '0x...', 'status': 'submitted', 'network': '<net>'}``.
         """
         if not self._private_key:
-            raise EnvironmentError("CRYPTO_WALLET_PRIVATE_KEY not set.")
+            raise OSError("CRYPTO_WALLET_PRIVATE_KEY not set.")
         if not self._default_address:
             raise ValueError("CRYPTO_WALLET_ADDRESS not set.")
 
@@ -341,7 +341,7 @@ class CryptoWalletService:
             ``{'signature': '0x...', 'address': '0x...'}``.
         """
         if not self._private_key:
-            raise EnvironmentError("CRYPTO_WALLET_PRIVATE_KEY not set.")
+            raise OSError("CRYPTO_WALLET_PRIVATE_KEY not set.")
 
         address = address or self._default_address
         if not address:
@@ -370,5 +370,5 @@ class CryptoWalletService:
             from web3 import Web3
 
             return Web3.is_checksum_address(addr)
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return False

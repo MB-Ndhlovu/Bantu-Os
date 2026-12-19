@@ -17,8 +17,8 @@ class TestPasswordUtils:
         assert s1 == s2
 
     def test_hash_password_different_salts(self) -> None:
-        h1, s1 = hash_password("hunter2", salt="aaaa")
-        h2, s2 = hash_password("hunter2", salt="bbbb")
+        h1, _s1 = hash_password("hunter2", salt="aaaa")
+        h2, _s2 = hash_password("hunter2", salt="bbbb")
         assert h1 != h2
 
     def test_verify_password_correct(self) -> None:

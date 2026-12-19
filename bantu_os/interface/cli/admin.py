@@ -64,7 +64,7 @@ def send_command(cmd: str, service: str | None = None) -> dict:
         return {"ok": False, "error": "Daemon timeout"}
     except json.JSONDecodeError:
         return {"ok": False, "error": "Invalid response from daemon"}
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - boundary catch
         return {"ok": False, "error": str(e)}
     finally:
         sock.close()

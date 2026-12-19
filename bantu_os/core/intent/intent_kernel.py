@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, AsyncIterator, Awaitable, Callable, Optional
-
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 
 from .confirmation_gate import ConfirmationGate, ConfirmationRequest
 from .execution_monitor import ExecutionMonitor
@@ -55,9 +55,9 @@ class IntentKernel:
         self.memory_top_k = memory_top_k
         self.max_retries = max_retries
         self.tool_timeout = tool_timeout
-        self._last_tree: Optional[GoalTree] = None
+        self._last_tree: GoalTree | None = None
         # Idempotency for confirmation: (node_text, tool) already approved this session.
-        self._approved: set[tuple[str, Optional[str]]] = set()
+        self._approved: set[tuple[str, str | None]] = set()
 
     # ------------------------------------------------------------------
     # Public API — single-shot request/response (collects all stream frames)
@@ -100,7 +100,7 @@ class IntentKernel:
         ctx = context or {}
         try:
             tree = await self.planner.decompose(text, context=ctx)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary catch
             yield {"ok": False, "type": "plan_failed", "error": str(exc)}
             return
 
@@ -142,7 +142,7 @@ class IntentKernel:
                 "aborted": True,
             }
             return
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - boundary catch
             yield {
                 "ok": False,
                 "type": "goal_failed",
@@ -204,11 +204,9 @@ class IntentKernel:
                 node.mark_done(result)
                 self.monitor.emit("TASK_DONE", node.id, node.text)
                 return
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 error = f"Tool '{node.tool}' timed out after {self.tool_timeout}s"
-            except (
-                Exception
-            ) as exc:  # noqa: BLE001 — surface any tool failure for retry
+            except Exception as exc:  # noqa: BLE001 - boundary catch
                 error = str(exc) or exc.__class__.__name__
 
             self.monitor.emit("TASK_FAILED", node.id, error)
@@ -349,6 +347,8 @@ class IntentKernel:
                 tree.root_goal,
                 metadata={"kind": "intent_goal", "summary": summary, "tree": payload},
             )
-        except Exception:
+        except (  # noqa: S110 - boundary catch
+            Exception  # noqa: BLE001 - boundary catch
+        ):
             # Memory persistence must never break goal completion.
             pass

@@ -8,7 +8,7 @@ providers (e.g., OpenAI, local LLaMA, etc.) without changing Kernel code.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, TypedDict
+from typing import Any, TypedDict
 
 
 class ChatMessage(TypedDict, total=False):
@@ -27,14 +27,14 @@ class LLMProvider(ABC):
 
     def __init__(self, model: str, **kwargs: Any) -> None:
         self.model = model
-        self.config: Dict[str, Any] = kwargs
+        self.config: dict[str, Any] = kwargs
 
     @abstractmethod
     async def generate(
         self,
-        messages: List[ChatMessage],
+        messages: list[ChatMessage],
         temperature: float = 0.7,
-        max_tokens: Optional[int] = None,
+        max_tokens: int | None = None,
         **kwargs: Any,
     ) -> GenerateResult:
         """Generate a response from the model given chat messages."""

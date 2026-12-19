@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 
 class FileService:
@@ -19,7 +19,7 @@ class FileService:
 
     def __init__(self, base_path: str = "/home/workspace"):
         self.base_path = Path(base_path)
-        self._operation_log: List[Dict[str, Any]] = []
+        self._operation_log: list[dict[str, Any]] = []
         self._running = False
 
     def start(self) -> None:
@@ -31,7 +31,7 @@ class FileService:
         """Stop the file service without altering user data."""
         self._running = False
 
-    def health_check(self) -> Dict[str, Any]:
+    def health_check(self) -> dict[str, Any]:
         """Return file-service lifecycle health without modifying files."""
         return {
             "status": "ok" if self._running and self.base_path.is_dir() else "stopped",
@@ -62,7 +62,7 @@ class FileService:
         allow_overwrite: bool = False,
         create_parents: bool = True,
         encoding: str = "utf-8",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Write content to file with safety checks."""
         p = Path(path)
         if p.exists() and p.is_dir():
@@ -96,7 +96,7 @@ class FileService:
         allow_overwrite: bool = True,
         create_parents: bool = True,
         encoding: str = "utf-8",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         return self.write(
             path,
             content,
@@ -110,23 +110,23 @@ class FileService:
 
     def list_directory(
         self, path: str, recursive: bool = False
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         return self.list_dir(path, recursive=recursive)
 
-    def create_directory(self, path: str) -> Dict[str, Any]:
+    def create_directory(self, path: str) -> dict[str, Any]:
         return self.ensure_dir(path)
 
     def copy_file(
         self, src: str, dst: str, *, allow_overwrite: bool = True
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         return self.copy(src, dst, allow_overwrite=allow_overwrite)
 
     def move_file(
         self, src: str, dst: str, *, allow_overwrite: bool = True
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         return self.move(src, dst, allow_overwrite=allow_overwrite)
 
-    def get_file_info(self, path: str) -> Dict[str, Any]:
+    def get_file_info(self, path: str) -> dict[str, Any]:
         p = Path(path)
         if not p.exists():
             return {"path": str(p), "exists": False}
@@ -136,7 +136,7 @@ class FileService:
 
     def append(
         self, path: str, content: str, encoding: str = "utf-8"
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Append content to file."""
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -172,7 +172,7 @@ class FileService:
 
     def copy(
         self, src: str, dst: str, *, allow_overwrite: bool = False
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Copy file with safety checks."""
         src_p = Path(src)
         dst_p = Path(dst)
@@ -200,7 +200,7 @@ class FileService:
 
     def move(
         self, src: str, dst: str, *, allow_overwrite: bool = False
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Move file with safety checks."""
         src_p = Path(src)
         dst_p = Path(dst)
@@ -224,7 +224,7 @@ class FileService:
             "timestamp": datetime.now().isoformat(),
         }
 
-    def list_dir(self, path: str, recursive: bool = False) -> List[Dict[str, Any]]:
+    def list_dir(self, path: str, recursive: bool = False) -> list[dict[str, Any]]:
         """List directory with metadata."""
         p = Path(path)
         if not p.exists() or not p.is_dir():
@@ -258,7 +258,7 @@ class FileService:
 
         return entries
 
-    def stat(self, path: str) -> Dict[str, Any]:
+    def stat(self, path: str) -> dict[str, Any]:
         """Get detailed file/directory statistics."""
         p = Path(path)
         if not p.exists():
@@ -276,7 +276,7 @@ class FileService:
             "checksum": self._checksum(p) if p.is_file() else None,
         }
 
-    def search(self, root: str, pattern: str, recursive: bool = True) -> List[str]:
+    def search(self, root: str, pattern: str, recursive: bool = True) -> list[str]:
         """Search for files matching pattern."""
         p = Path(root)
         if not p.exists():
@@ -291,7 +291,7 @@ class FileService:
         self._log_operation("search", f"{root}/{pattern}", len(matches))
         return sorted(matches)
 
-    def ensure_dir(self, path: str) -> Dict[str, Any]:
+    def ensure_dir(self, path: str) -> dict[str, Any]:
         """Ensure directory exists, creating if necessary."""
         p = Path(path)
         created = not p.exists()
@@ -303,7 +303,7 @@ class FileService:
             "timestamp": datetime.now().isoformat(),
         }
 
-    def get_operation_log(self) -> List[Dict[str, Any]]:
+    def get_operation_log(self) -> list[dict[str, Any]]:
         """Get history of file operations."""
         return self._operation_log.copy()
 

@@ -5,7 +5,7 @@ Helper utilities used across Bantu OS.
 from __future__ import annotations
 
 import os
-from typing import Any, Dict
+from typing import Any
 
 
 def env_bool(name: str, default: bool = False) -> bool:
@@ -16,7 +16,7 @@ def env_bool(name: str, default: bool = False) -> bool:
     return val.lower() in {"1", "true", "yes", "on"}
 
 
-def merge_dicts(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+def merge_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Shallow merge two dictionaries, override wins."""
     merged = base.copy()
     merged.update(override)

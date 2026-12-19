@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 
@@ -10,7 +10,7 @@ class GoalEvent:
     type: str
     node_id: str
     message: str = ""
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 class ExecutionMonitor:
@@ -35,6 +35,4 @@ class ExecutionMonitor:
         ]
 
     def detect_timeout(self, started_at: datetime) -> bool:
-        return (
-            datetime.now(timezone.utc) - started_at
-        ).total_seconds() > self.timeout_seconds
+        return (datetime.now(UTC) - started_at).total_seconds() > self.timeout_seconds

@@ -12,4 +12,4 @@ from bantu_os.services.fintech.fintech_service import FintechService
 
 TOOL_SCHEMAS = schemas.TOOL_SCHEMAS
 
-__all__ = ["FintechService", "TOOL_SCHEMAS"]
+__all__ = ["TOOL_SCHEMAS", "FintechService"]

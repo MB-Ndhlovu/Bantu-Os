@@ -12,4 +12,4 @@ from bantu_os.services.crypto.crypto_service import CryptoWalletService
 
 TOOL_SCHEMAS = schemas.TOOL_SCHEMAS
 
-__all__ = ["CryptoWalletService", "TOOL_SCHEMAS"]
+__all__ = ["TOOL_SCHEMAS", "CryptoWalletService"]

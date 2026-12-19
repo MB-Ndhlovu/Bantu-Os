@@ -7,7 +7,7 @@ import signal
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import psutil
 
@@ -22,7 +22,7 @@ class ProcessInfo:
     cpu_percent: float
     memory_mb: float
     create_time: float
-    cmdline: List[str]
+    cmdline: list[str]
 
 
 class ProcessService:
@@ -35,8 +35,8 @@ class ProcessService:
 
     def __init__(self, max_concurrent: int = 50):
         self.max_concurrent = max_concurrent
-        self._managed_processes: Dict[int, subprocess.Popen] = {}
-        self._operation_log: List[Dict[str, Any]] = []
+        self._managed_processes: dict[int, subprocess.Popen] = {}
+        self._operation_log: list[dict[str, Any]] = []
         self._running = False
 
     def start(self) -> None:
@@ -52,7 +52,7 @@ class ProcessService:
                 self._managed_processes.pop(pid, None)
         self._running = False
 
-    def health_check(self) -> Dict[str, Any]:
+    def health_check(self) -> dict[str, Any]:
         """Return process-service lifecycle and managed-process health."""
         return {
             "status": "ok" if self._running else "stopped",
@@ -64,10 +64,10 @@ class ProcessService:
     def list_processes(
         self,
         *,
-        name_filter: Optional[str] = None,
-        user_filter: Optional[str] = None,
+        name_filter: str | None = None,
+        user_filter: str | None = None,
         limit: int = 100,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """List running processes with optional filtering."""
         processes = []
         for proc in psutil.process_iter(
@@ -97,7 +97,7 @@ class ProcessService:
 
         return sorted(processes, key=lambda x: x["pid"])[:limit]
 
-    def get_process_info(self, pid: int) -> Dict[str, Any]:
+    def get_process_info(self, pid: int) -> dict[str, Any]:
         """Get detailed information about a specific process."""
         try:
             proc = psutil.Process(pid)
@@ -129,13 +129,13 @@ class ProcessService:
 
     def start_process(
         self,
-        command: str | List[str],
+        command: str | list[str],
         *,
-        cwd: Optional[str] = None,
-        env: Optional[Dict[str, str]] = None,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
         shell: bool = False,
-        stdin: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        stdin: str | None = None,
+    ) -> dict[str, Any]:
         """Start a new process with optional configuration."""
         if len(self._managed_processes) >= self.max_concurrent:
             raise RuntimeError(
@@ -174,10 +174,10 @@ class ProcessService:
                 "status": "running",
                 "start_time": datetime.now().isoformat(),
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             raise RuntimeError(f"Failed to start process: {e}")
 
-    def stop_process(self, pid: int, *, force: bool = False) -> Dict[str, Any]:
+    def stop_process(self, pid: int, *, force: bool = False) -> dict[str, Any]:
         """Stop a process gracefully (SIGTERM) or forcefully (SIGKILL)."""
         try:
             proc = psutil.Process(pid)
@@ -206,11 +206,11 @@ class ProcessService:
         except psutil.TimeoutExpired:
             raise TimeoutError(f"Process {pid} did not respond to {sig.name}")
 
-    def kill_process(self, pid: int) -> Dict[str, Any]:
+    def kill_process(self, pid: int) -> dict[str, Any]:
         """Forcefully kill a process."""
         return self.stop_process(pid, force=True)
 
-    def get_managed_processes(self) -> List[Dict[str, Any]]:
+    def get_managed_processes(self) -> list[dict[str, Any]]:
         """Get list of processes managed by this service."""
         result = []
         for pid in list(self._managed_processes.keys()):
@@ -230,7 +230,7 @@ class ProcessService:
                 self._managed_processes.pop(pid, None)
         return result
 
-    def get_system_stats(self) -> Dict[str, Any]:
+    def get_system_stats(self) -> dict[str, Any]:
         """Get overall system resource statistics."""
         return {
             "cpu": {
@@ -258,7 +258,7 @@ class ProcessService:
         """Check if a process exists."""
         return psutil.pid_exists(pid)
 
-    def get_operation_log(self) -> List[Dict[str, Any]]:
+    def get_operation_log(self) -> list[dict[str, Any]]:
         """Get history of process operations."""
         return self._operation_log.copy()
 

@@ -34,7 +34,7 @@ def can_run_ai_tests() -> bool:
 def kill_existing():
     """Kill any running kernel/server processes."""
     for name in ["socket_server", "python.*m bantu_os", "python.*socket_server"]:
-        subprocess.run(["pkill", "-f", name], capture_output=True)
+        subprocess.run(["pkill", "-f", name], capture_output=True, check=False)
     time.sleep(1)
     if os.path.exists(SOCKET_PATH):
         os.unlink(SOCKET_PATH)
@@ -50,7 +50,7 @@ def start_kernel() -> subprocess.Popen:
     proc = subprocess.Popen(
         [sys.executable, "-m", "bantu_os.core.socket_server"],
         env=env,
-        stdout=open(KERNEL_LOG, "w"),
+        stdout=open(KERNEL_LOG, "w"),  # noqa: SIM115 - log lives for child
         stderr=subprocess.STDOUT,
     )
     return proc
@@ -67,7 +67,7 @@ def wait_for_socket(path: str, timeout: int = MAX_WAIT) -> bool:
                 s.connect(path)
                 s.close()
                 return True
-            except (socket.error, OSError):
+            except OSError:
                 pass
         time.sleep(0.5)
         waited += 1
@@ -84,7 +84,7 @@ def wait_for_server_ready(port: int, timeout: int = MAX_WAIT) -> bool:
             s.connect(("127.0.0.1", port))
             s.close()
             return True
-        except (socket.error, OSError):
+        except OSError:
             pass
         time.sleep(0.5)
         waited += 1
@@ -183,7 +183,7 @@ def run_tests():
         try:
             result = fn()
             results.append((name, "PASS", result))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             results.append((name, f"FAIL: {e}", None))
 
     return results

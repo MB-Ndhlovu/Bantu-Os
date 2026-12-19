@@ -9,7 +9,6 @@ import json
 import os
 import socket
 import threading
-from typing import Optional
 
 from bantu_os.ai.service import AIService
 from bantu_os.core.kernel import Kernel
@@ -19,8 +18,8 @@ class CLIServer:
     def __init__(self, socket_path: str = "/tmp/bantu.sock") -> None:
         self.socket_path = socket_path
         self.running = False
-        self.kernel: Optional[Kernel] = None
-        self.ai_service: Optional[AIService] = None
+        self.kernel: Kernel | None = None
+        self.ai_service: AIService | None = None
 
     def setup(self) -> None:
         if os.path.exists(self.socket_path):
@@ -61,7 +60,7 @@ class CLIServer:
             request = json.loads(data.decode())
             response = self.process(request)
             conn.sendall(json.dumps(response).encode())
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             conn.sendall(json.dumps({"error": str(e)}).encode())
         finally:
             conn.close()
@@ -76,7 +75,7 @@ class CLIServer:
                 self.ai_service = AIService(kernel=self.kernel)
             try:
                 result = self.ai_service.chat(text)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - boundary catch
                 return {"ok": False, "error": str(e)}
             return {"ok": True, "result": result}
         elif cmd == "status":

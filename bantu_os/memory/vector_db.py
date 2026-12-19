@@ -2,7 +2,7 @@
 Vector Database - Simple in-memory vector store using list of dicts.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -12,10 +12,10 @@ class VectorDB:
 
     def __init__(self, dim: int = 768):
         self.dim = dim
-        self.vectors: List[Dict[str, Any]] = []
+        self.vectors: list[dict[str, Any]] = []
 
     def add(
-        self, embedding: List[float], text: str, metadata: Dict[str, Any] = None
+        self, embedding: list[float], text: str, metadata: dict[str, Any] | None = None
     ) -> str:
         """Add a vector record to the store."""
         if len(embedding) != self.dim:
@@ -32,8 +32,8 @@ class VectorDB:
         return record_id
 
     def query(
-        self, query_embedding: List[float], top_k: int = 5
-    ) -> List[Dict[str, Any]]:
+        self, query_embedding: list[float], top_k: int = 5
+    ) -> list[dict[str, Any]]:
         """Search for similar vectors using cosine similarity."""
         if len(query_embedding) != self.dim:
             raise ValueError(f"Query embedding dimension must be {self.dim}")
@@ -60,7 +60,7 @@ class VectorDB:
             for r, sim in results[:top_k]
         ]
 
-    def get(self, record_id: str) -> Optional[Dict[str, Any]]:
+    def get(self, record_id: str) -> dict[str, Any] | None:
         """Get a vector record by ID."""
         for record in self.vectors:
             if record["id"] == record_id:

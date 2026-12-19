@@ -7,15 +7,16 @@ If a Memory instance is provided, adding an event will also store a memory note.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 from ...memory.memory import Memory
 from ..scheduling_agent import SchedulingAgent
 
 
 def make_scheduler_tools(
-    agent: SchedulingAgent, memory: Optional[Memory] = None
-) -> Dict[str, Callable[..., Any]]:
+    agent: SchedulingAgent, memory: Memory | None = None
+) -> dict[str, Callable[..., Any]]:
     """Return tool callables mapped by action names."""
 
     def add_event(*, title: str, when: str) -> str:
@@ -30,7 +31,9 @@ def make_scheduler_tools(
                     asyncio.create_task(memory.store_text(memory_text))
                 else:
                     asyncio.run(memory.store_text(memory_text))
-            except Exception:
+            except (  # noqa: S110 - boundary catch
+                Exception  # noqa: BLE001 - boundary catch
+            ):
                 pass
         return f"event_id={event_id}"
 

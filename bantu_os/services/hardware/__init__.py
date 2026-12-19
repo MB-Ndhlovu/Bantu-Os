@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict
+from typing import Any
 
 try:
     import psutil
@@ -39,7 +39,7 @@ except ImportError:  # pragma: no cover
     _PSUTIL_AVAILABLE = False
 
 try:
-    import RPi.GPIO as GPIO
+    from RPi import GPIO
 
     _GPIO_AVAILABLE = True
 except ImportError:  # pragma: no cover
@@ -62,7 +62,7 @@ class HardwareService(ServiceBase):
     def __init__(self) -> None:
         super().__init__(name="hardware")
 
-    def health_check(self) -> Dict[str, Any]:
+    def health_check(self) -> dict[str, Any]:
         return {
             "status": "ok",
             "service": self.name,
@@ -71,14 +71,14 @@ class HardwareService(ServiceBase):
         }
 
     @property
-    def tool_schema(self) -> Dict[str, Any]:
+    def tool_schema(self) -> dict[str, Any]:
         from bantu_os.services.hardware import schemas as _schemas
 
         return _schemas.TOOL_SCHEMAS
 
     async def use_tool_async(
-        self, tool_name: str, params: Dict[str, Any]
-    ) -> Dict[str, Any]:
+        self, tool_name: str, params: dict[str, Any]
+    ) -> dict[str, Any]:
         dispatch = {
             "hardware_cpu_stats": self.hardware_cpu_stats,
             "hardware_memory_stats": self.hardware_memory_stats,
@@ -94,7 +94,7 @@ class HardwareService(ServiceBase):
 
     # ─── CPU ───────────────────────────────────────────────────────────────
 
-    async def hardware_cpu_stats(self) -> Dict[str, Any]:
+    async def hardware_cpu_stats(self) -> dict[str, Any]:
         """
         Get CPU usage, temperature, and frequency.
 
@@ -116,7 +116,7 @@ class HardwareService(ServiceBase):
         ):
             if os.path.exists(path):
                 try:
-                    with open(path) as f:
+                    with open(path) as f:  # noqa: ASYNC230 - tiny sysfs read
                         temp = int(f.read().strip()) / 1000.0
                     break
                 except (OSError, ValueError):
@@ -126,7 +126,7 @@ class HardwareService(ServiceBase):
             import subprocess
 
             try:
-                out = subprocess.check_output(
+                out = subprocess.check_output(  # noqa: ASYNC221 - one-shot probe
                     ["/opt/vc/bin/vcgencmd", "measure_temp"], text=True
                 )
                 temp = float(out.replace("temp=", "").replace("'C\n", ""))
@@ -144,7 +144,7 @@ class HardwareService(ServiceBase):
 
     # ─── Memory ──────────────────────────────────────────────────────────
 
-    async def hardware_memory_stats(self) -> Dict[str, Any]:
+    async def hardware_memory_stats(self) -> dict[str, Any]:
         """
         Get RAM and swap usage.
 
@@ -168,7 +168,7 @@ class HardwareService(ServiceBase):
 
     # ─── Disk ────────────────────────────────────────────────────────────
 
-    async def hardware_disk_usage(self, mount_point: str = "/") -> Dict[str, Any]:
+    async def hardware_disk_usage(self, mount_point: str = "/") -> dict[str, Any]:
         """
         Get disk usage for a mount point.
 
@@ -191,7 +191,7 @@ class HardwareService(ServiceBase):
 
     # ─── Network ────────────────────────────────────────────────────────
 
-    async def hardware_network_stats(self, interface: str = "eth0") -> Dict[str, Any]:
+    async def hardware_network_stats(self, interface: str = "eth0") -> dict[str, Any]:
         """
         Get network interface RX/TX statistics.
 
@@ -223,7 +223,7 @@ class HardwareService(ServiceBase):
 
     # ─── GPIO ───────────────────────────────────────────────────────────
 
-    async def hardware_gpio_read(self, pin: int) -> Dict[str, Any]:
+    async def hardware_gpio_read(self, pin: int) -> dict[str, Any]:
         """
         Read the state of a GPIO pin (Raspberry Pi).
 
@@ -242,10 +242,10 @@ class HardwareService(ServiceBase):
             GPIO.setup(pin, GPIO.IN)
             state = GPIO.input(pin)
             return {"pin": pin, "state": state, "mode": "BCM"}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             raise OSError(f"GPIO read failed on pin {pin}: {e}")
 
-    async def hardware_gpio_write(self, pin: int, state: bool) -> Dict[str, Any]:
+    async def hardware_gpio_write(self, pin: int, state: bool) -> dict[str, Any]:
         """
         Set a GPIO pin HIGH or LOW (Raspberry Pi).
 
@@ -265,12 +265,12 @@ class HardwareService(ServiceBase):
             GPIO.setup(pin, GPIO.OUT)
             GPIO.output(pin, GPIO.HIGH if state else GPIO.LOW)
             return {"pin": pin, "state": 1 if state else 0}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             raise OSError(f"GPIO write failed on pin {pin}: {e}")
 
     # ─── USB ────────────────────────────────────────────────────────────
 
-    async def hardware_usb_list(self) -> Dict[str, Any]:
+    async def hardware_usb_list(self) -> dict[str, Any]:
         """
         List all connected USB devices.
 
@@ -293,7 +293,7 @@ class HardwareService(ServiceBase):
                     ]:
                         p = os.path.join(dev_path, fname)
                         if os.path.exists(p):
-                            with open(p) as f:
+                            with open(p) as f:  # noqa: ASYNC230 - tiny sysfs read
                                 if k == "idVendor":
                                     id_vendor = f.read().strip()
                                 elif k == "idProduct":

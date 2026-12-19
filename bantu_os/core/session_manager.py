@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
 from pathlib import Path
+from typing import Any
 
 from ..memory import Memory
 from ..memory.knowledge_graph import KnowledgeGraph
@@ -35,19 +36,13 @@ from .kernel import Kernel
 class SessionError(Exception):
     """Base exception for session errors."""
 
-    pass
-
 
 class SessionNotFoundError(SessionError):
     """Raised when a session ID does not exist."""
 
-    pass
-
 
 class BudgetExceededError(SessionError):
     """Raised when a user's token budget is exhausted."""
-
-    pass
 
 
 # ─── Budget tracker ────────────────────────────────────────────────────────
@@ -196,13 +191,13 @@ class UserSession:
     last_active: float = field(default_factory=time.time)
     request_count: int = 0
 
-    _kernel: Optional[Kernel] = None
-    _memory: Optional[Memory] = None
+    _kernel: Kernel | None = None
+    _memory: Memory | None = None
     _budget: TokenBudget = field(default_factory=TokenBudget)
     _permissions: ToolPermissions = field(default_factory=ToolPermissions)
     _sandbox_path: str = "/home/workspace/bantu_users"
 
-    history: List[Dict[str, str]] = field(default_factory=list)
+    history: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def sandbox_path(self) -> Path:
@@ -220,9 +215,7 @@ class UserSession:
     def set_kernel(self, kernel: Kernel) -> None:
         self._kernel = kernel
 
-    def ensure_kernel(
-        self, factory: Callable[[Optional["UserSession"]], Kernel]
-    ) -> Kernel:
+    def ensure_kernel(self, factory: Callable[[UserSession | None], Kernel]) -> Kernel:
         """Attach a kernel built by `factory` unless the session already has one."""
         if self._kernel is None:
             self._kernel = factory(self)
@@ -260,7 +253,7 @@ class UserSession:
         self.touch()
         self.request_count += 1
 
-        memory_context: List[Dict[str, Any]] = []
+        memory_context: list[dict[str, Any]] = []
         if self._memory is not None:
             try:
                 results = await self._memory.retrieve_memory(text, top_k=5)
@@ -274,25 +267,22 @@ class UserSession:
                                 + "\n".join(f"- {s}" for s in snippets),
                             }
                         )
-            except Exception:
+            except (  # noqa: S110 - boundary catch
+                Exception  # noqa: BLE001 - boundary catch
+            ):
                 pass
 
+        result = await self.kernel.process_input(text, context=memory_context or None)
+        self.history.append({"role": "user", "content": text})
+        self.history.append({"role": "assistant", "content": result})
+        tokens_used = (len(text) + len(result)) // 4
         try:
-            result = await self.kernel.process_input(
-                text, context=memory_context or None
-            )
-            self.history.append({"role": "user", "content": text})
-            self.history.append({"role": "assistant", "content": result})
-            tokens_used = (len(text) + len(result)) // 4
-            try:
-                self.budget.record(tokens_used)
-            except BudgetExceededError:
-                return "[Session budget exhausted. Ask the user to reset or increase the budget.]"
-            return result
+            self.budget.record(tokens_used)
         except BudgetExceededError:
-            raise
+            return "[Session budget exhausted. Ask the user to reset or increase the budget.]"
+        return result
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
             "username": self.username,
@@ -328,16 +318,16 @@ class SessionManager:
     SESSION_TTL_SECONDS = 3600
 
     def __init__(self) -> None:
-        self._sessions: Dict[str, UserSession] = {}
-        self._username_index: Dict[str, str] = {}
+        self._sessions: dict[str, UserSession] = {}
+        self._username_index: dict[str, str] = {}
         self._lock = asyncio.Lock()
 
     async def create_session(
         self,
         username: str,
-        kernel: Optional[Kernel] = None,
-        budget: Optional[TokenBudget] = None,
-        permissions: Optional[ToolPermissions] = None,
+        kernel: Kernel | None = None,
+        budget: TokenBudget | None = None,
+        permissions: ToolPermissions | None = None,
     ) -> UserSession:
         """Create a new isolated session for a user."""
         async with self._lock:
@@ -381,7 +371,7 @@ class SessionManager:
             if session_id is not None:
                 self._sessions.pop(session_id, None)
 
-    async def list_sessions(self) -> List[Dict[str, Any]]:
+    async def list_sessions(self) -> list[dict[str, Any]]:
         async with self._lock:
             return [s.to_dict() for s in self._sessions.values()]
 

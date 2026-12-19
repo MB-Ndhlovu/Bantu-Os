@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 class ServiceBase(ABC):
@@ -18,15 +18,14 @@ class ServiceBase(ABC):
 
     def __init__(self, name: str = "service"):
         self.name = name
-        self._initialized_at: Optional[str] = None
+        self._initialized_at: str | None = None
         self._operation_log: list = []
 
     @abstractmethod
-    def health_check(self) -> Dict[str, Any]:
+    def health_check(self) -> dict[str, Any]:
         """Check service health and return status."""
-        pass
 
-    def get_service_info(self) -> Dict[str, Any]:
+    def get_service_info(self) -> dict[str, Any]:
         """Get basic service information."""
         return {
             "name": self.name,

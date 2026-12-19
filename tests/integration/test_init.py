@@ -36,6 +36,7 @@ class TestInitC:
             ],
             capture_output=True,
             text=True,
+            check=False,
         )
         if result.returncode != 0:
             pytest.fail(

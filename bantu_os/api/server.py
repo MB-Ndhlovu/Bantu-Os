@@ -29,7 +29,7 @@ import json
 import logging
 import os
 import secrets
-from typing import Any, Dict, Optional
+from typing import Any
 
 from aiohttp import web
 
@@ -60,22 +60,24 @@ async def _socket_request(payload: dict, timeout: float = 30.0) -> dict:
         reader, writer = await asyncio.wait_for(
             asyncio.open_unix_connection(sock_path), timeout=5.0
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - boundary catch
         return {"ok": False, "error": f"Kernel socket unavailable: {e}"}
 
     try:
         writer.write((json.dumps(payload) + "\n").encode())
         await writer.drain()
         line = await asyncio.wait_for(reader.readline(), timeout=timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return {"ok": False, "error": "Kernel request timed out"}
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - boundary catch
         return {"ok": False, "error": f"Kernel request failed: {e}"}
     finally:
         writer.close()
         try:
             await writer.wait_closed()
-        except Exception:
+        except (  # noqa: S110 - boundary catch
+            Exception  # noqa: BLE001 - boundary catch
+        ):
             pass
 
     if not line:
@@ -88,7 +90,7 @@ async def _socket_request(payload: dict, timeout: float = 30.0) -> dict:
 
 # ─── Auth middleware ───────────────────────────────────────────────────────────
 
-_api_key_store: Optional[APIKeyStore] = None
+_api_key_store: APIKeyStore | None = None
 
 
 @web.middleware
@@ -162,7 +164,7 @@ def _caller_is_admin(request: web.Request) -> bool:
 
 def _authorize_session(
     request: web.Request, session_id: str
-) -> tuple[Optional[str], Optional[web.Response]]:
+) -> tuple[str | None, web.Response | None]:
     """Return (session_token, None) when the caller may act on the session."""
     record = request.app["sessions"].get(session_id)
     if record is None:
@@ -182,7 +184,6 @@ async def health(request: web.Request) -> web.Response:
 
 async def auth_verify(request: web.Request) -> web.Response:
     """POST /api/auth/verify — verify an API key."""
-    global _api_key_store
     body = await request.json()
     key = body.get("api_key", "")
     if not key:
@@ -197,7 +198,6 @@ async def auth_verify(request: web.Request) -> web.Response:
 
 async def auth_create_key(request: web.Request) -> web.Response:
     """POST /api/auth/key — create a new API key for an authenticated caller."""
-    global _api_key_store
     body = await request.json()
     tier = body.get("tier", "free")
     label = body.get("label", "")
@@ -226,7 +226,7 @@ async def ai_chat(request: web.Request) -> web.Response:
         if error is not None:
             return error
 
-    kernel_req: Dict[str, Any] = {"cmd": "ai", "text": text}
+    kernel_req: dict[str, Any] = {"cmd": "ai", "text": text}
     if session_id:
         kernel_req["session_id"] = session_id
         kernel_req["session_token"] = session_token
@@ -239,7 +239,7 @@ async def ai_chat(request: web.Request) -> web.Response:
 
     if response.get("ok"):
         result = response.get("result", "")
-        out: Dict[str, Any] = {"response": result}
+        out: dict[str, Any] = {"response": result}
         if session_id:
             out["session_id"] = session_id
         elif response.get("session_id"):
@@ -409,8 +409,8 @@ async def cors_preflight(request: web.Request) -> web.Response:
 
 
 def create_app(
-    api_key_store: Optional[APIKeyStore] = None,
-    rate_limiter: Optional[RateLimiter] = None,
+    api_key_store: APIKeyStore | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> web.Application:
     """Build and configure the aiohttp application."""
     global _api_key_store

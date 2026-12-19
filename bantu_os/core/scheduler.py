@@ -6,9 +6,9 @@ Manages process scheduling with priority queues and time-slicing.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Callable
 
 
 class ProcessState(IntEnum):
@@ -93,11 +93,11 @@ class Scheduler:
             self._terminated.append(self._running)
             self._running = None
             return result
-        except Exception as e:
+        except Exception:
             self._running.state = ProcessState.TERMINATED
             self._terminated.append(self._running)
             self._running = None
-            raise e
+            raise
 
     def yield_cpu(self) -> None:
         """Called by a process to voluntarily yield the CPU."""

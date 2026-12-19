@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from .goal_tree import GoalNode
 
@@ -33,7 +32,7 @@ class ConfirmationGate:
         return any(token in haystack for token in self._DANGEROUS)
 
     def build_request(
-        self, node: GoalNode, step_id: Optional[str] = None
+        self, node: GoalNode, step_id: str | None = None
     ) -> ConfirmationRequest:
         impact = self._describe_impact(node)
         return ConfirmationRequest(

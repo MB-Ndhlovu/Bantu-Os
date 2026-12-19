@@ -8,7 +8,6 @@ class TextInterface:
 
     def send(self, text: str) -> None:
         """Send text to the interface (to be implemented)."""
-        pass
 
     def receive(self) -> str:
         """Receive text from the interface (to be implemented)."""

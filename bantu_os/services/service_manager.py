@@ -213,7 +213,7 @@ class AdminProtocol(asyncio.Protocol):
             else:
                 await self._send({"ok": False, "error": f"Unknown cmd: {cmd}"})
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             await self._send({"ok": False, "error": str(e)})
 
     async def _send(self, payload: dict) -> None:

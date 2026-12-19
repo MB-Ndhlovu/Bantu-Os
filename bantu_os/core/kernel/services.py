@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Callable, Optional
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -51,13 +52,13 @@ class ManagedService:
     descriptor: ServiceDescriptor
     instance: Any = field(default=None)
     status: ServiceStatus = ServiceStatus.STOPPED
-    health_check_fn: Optional[Callable[[], Any]] = field(default=None)
+    health_check_fn: Callable[[], Any] | None = field(default=None)
     restart_policy: str = "none"  # "none" | "on-failure" | "always"
     restart_count: int = 0
     max_restarts: int = 3
-    last_health_check: Optional[datetime] = None
-    last_error: Optional[str] = None
-    started_at: Optional[datetime] = None
+    last_health_check: datetime | None = None
+    last_error: str | None = None
+    started_at: datetime | None = None
 
 
 class ServiceManager:
@@ -80,7 +81,7 @@ class ServiceManager:
         self._services: dict[str, ManagedService] = {}
         self._health_check_interval = health_check_interval
         self._startup_timeout = startup_timeout
-        self._health_task: Optional[asyncio.Task] = None
+        self._health_task: asyncio.Task | None = None
         self._running = False
 
         # Optional event hooks
@@ -96,7 +97,7 @@ class ServiceManager:
         instance: Any,
         description: str = "",
         version: str = "0.1.0",
-        health_check_fn: Optional[Callable[[], Any]] = None,
+        health_check_fn: Callable[[], Any] | None = None,
         restart_policy: str = "none",
         max_restarts: int = 3,
     ) -> None:
@@ -224,7 +225,7 @@ class ServiceManager:
             return True
         except ImportError as e:
             log.debug("[svc] skip %s (%s not available): %s", name, module, e)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             log.warning("[svc] failed to register %s: %s", name, e)
         return False
 
@@ -248,12 +249,14 @@ class ServiceManager:
                 else:
                     start_fn()
             svc.status = ServiceStatus.HEALTHY
-            svc.started_at = datetime.utcnow()
+            svc.started_at = (
+                datetime.utcnow()  # noqa: DTZ003 - naive UTC kept for API compat
+            )
             svc.last_error = None
             log.info("[svc] started: %s", name)
             self._fire("started", name)
             return True
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             svc.status = ServiceStatus.FAILED
             svc.last_error = str(e)
             log.error("[svc] failed to start %s: %s", name, e)
@@ -279,7 +282,7 @@ class ServiceManager:
             log.info("[svc] stopped: %s", name)
             self._fire("stopped", name)
             return True
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             log.error("[svc] error stopping %s: %s", name, e)
             svc.status = ServiceStatus.FAILED
             return False
@@ -324,7 +327,9 @@ class ServiceManager:
                 result = await hc()
             else:
                 result = hc()
-            svc.last_health_check = datetime.utcnow()
+            svc.last_health_check = (
+                datetime.utcnow()  # noqa: DTZ003 - naive UTC kept for API compat
+            )
             healthy = (
                 result.get("status") == "ok"
                 if isinstance(result, dict)
@@ -332,7 +337,7 @@ class ServiceManager:
             )
             svc.status = ServiceStatus.HEALTHY if healthy else ServiceStatus.DEGRADED
             return {"service": name, "status": svc.status.value, "detail": result}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - boundary catch
             svc.status = ServiceStatus.DEGRADED
             svc.last_error = str(e)
             return {"service": name, "status": "degraded", "error": str(e)}
@@ -359,23 +364,25 @@ class ServiceManager:
                 if svc.status == ServiceStatus.DEGRADED:
                     log.warning("[svc] %s is degraded: %s", name, report.get("error"))
 
-                if svc.status == ServiceStatus.FAILED:
-                    if svc.restart_policy in ("on-failure", "always"):
-                        if svc.restart_count < svc.max_restarts:
-                            svc.restart_count += 1
-                            log.info(
-                                "[svc] auto-restarting %s (attempt %d)",
-                                name,
-                                svc.restart_count,
-                            )
-                            await self.start_service(name)
-                        else:
-                            log.error(
-                                "[svc] %s exceeded max restarts (%d)",
-                                name,
-                                svc.max_restarts,
-                            )
-                            self._fire("failed", name, "max restarts exceeded")
+                if svc.status == ServiceStatus.FAILED and svc.restart_policy in (
+                    "on-failure",
+                    "always",
+                ):
+                    if svc.restart_count < svc.max_restarts:
+                        svc.restart_count += 1
+                        log.info(
+                            "[svc] auto-restarting %s (attempt %d)",
+                            name,
+                            svc.restart_count,
+                        )
+                        await self.start_service(name)
+                    else:
+                        log.error(
+                            "[svc] %s exceeded max restarts (%d)",
+                            name,
+                            svc.max_restarts,
+                        )
+                        self._fire("failed", name, "max restarts exceeded")
 
     def start_monitoring(self) -> None:
         """Start the background health monitor thread."""

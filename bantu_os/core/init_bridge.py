@@ -17,7 +17,6 @@ import os
 import signal
 import socket
 from pathlib import Path
-from typing import Optional
 
 # Wire Phase 2 services into the kernel
 
@@ -38,7 +37,7 @@ class InitBridge:
     def __init__(self, service_name: str = "ai-engine", socket_path: str = SOCKET_PATH):
         self.service_name = service_name
         self.socket_path = socket_path
-        self.sock: Optional[socket.socket] = None
+        self.sock: socket.socket | None = None
         self._shutdown_event = asyncio.Event()
         self._registered = False
 
@@ -96,7 +95,7 @@ class InitBridge:
             # C init socket not available — not running inside the init environment.
             # This is normal for development outside the init environment.
             return False
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return False
 
     def unregister(self) -> None:
@@ -105,7 +104,9 @@ class InitBridge:
             return
         try:
             self._send({"cmd": "unregister", "name": self.service_name})
-        except Exception:
+        except (  # noqa: S110 - boundary catch
+            Exception  # noqa: BLE001 - boundary catch
+        ):
             pass
         finally:
             self._registered = False
@@ -123,19 +124,19 @@ class InitBridge:
         try:
             resp = self._send({"cmd": "heartbeat", "name": self.service_name})
             return resp.get("ok", False)
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return False
 
     # -------------------------------------------------------------------------
     # Status
     # -------------------------------------------------------------------------
 
-    def get_service_status(self, name: str) -> Optional[dict]:
+    def get_service_status(self, name: str) -> dict | None:
         """Query the C init for another service's status."""
         try:
             resp = self._send({"cmd": "status", "name": name})
             return resp if resp.get("ok") else None
-        except Exception:
+        except Exception:  # noqa: BLE001 - boundary catch
             return None
 
     # -------------------------------------------------------------------------
@@ -165,7 +166,9 @@ class InitBridge:
     # Context manager (clean connect/disconnect)
     # -------------------------------------------------------------------------
 
-    async def __aenter__(self) -> "InitBridge":
+    async def __aenter__(  # noqa: PYI034 - runtime class returns self
+        self,
+    ) -> InitBridge:
         """Register with C init on startup."""
         loop = asyncio.get_running_loop()
         # Run registration in thread pool to avoid blocking the event loop

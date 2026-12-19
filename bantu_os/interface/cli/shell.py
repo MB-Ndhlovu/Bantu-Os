@@ -3,7 +3,7 @@ Interactive shell for Bantu OS.
 """
 
 import cmd
-from typing import Any, Dict
+from typing import Any
 
 
 class Shell(cmd.Cmd):
@@ -12,7 +12,7 @@ class Shell(cmd.Cmd):
     prompt = "bantu> "
     intro = "Welcome to Bantu OS. Type help or ? to list commands.\n"
 
-    def __init__(self, commands: Dict[str, Any] = None):
+    def __init__(self, commands: dict[str, Any] | None = None):
         super().__init__()
         self.commands = commands or {}
         self._register_commands()
@@ -115,11 +115,11 @@ class Shell(cmd.Cmd):
         return self.do_exit(arg)
 
 
-def run_shell(commands: Dict[str, Any] = None):
+def run_shell(commands: dict[str, Any] | None = None):
     """Run the Bantu OS shell."""
     try:
         Shell(commands).cmdloop()
     except KeyboardInterrupt:
         print("\nUse 'exit' or 'quit' to exit the shell.")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - boundary catch
         print(f"Error: {e}")

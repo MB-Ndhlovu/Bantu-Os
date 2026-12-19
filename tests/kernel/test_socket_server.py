@@ -267,7 +267,6 @@ async def test_ai_cmd_returns_str(server, socket_path):
             MockKernel.return_value = mock_instance
 
             # Restart server with patched kernel... instead, test via mock
-            pass
 
         # Since we can't easily mock per-test with the current server design,
         # we verify the response shape for a real call (will fail without API key

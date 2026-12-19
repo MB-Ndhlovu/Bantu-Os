@@ -11,7 +11,6 @@ import concurrent.futures
 import logging
 import signal
 from dataclasses import dataclass, field
-from typing import Optional
 
 from bantu_os.core.kernel import Kernel
 
@@ -30,9 +29,9 @@ class AIAgent:
 
 
 class AIService:
-    def __init__(self, kernel: Optional[Kernel] = None) -> None:
+    def __init__(self, kernel: Kernel | None = None) -> None:
         self.agents: dict[str, AIAgent] = {}
-        self.active_agent: Optional[AIAgent] = None
+        self.active_agent: AIAgent | None = None
         self._running = False
         self._kernel = kernel
 
@@ -44,7 +43,7 @@ class AIService:
         return self._kernel
 
     def register_agent(
-        self, name: str, system_prompt: str, tools: Optional[list] = None
+        self, name: str, system_prompt: str, tools: list | None = None
     ) -> None:
         agent = AIAgent(name=name, system_prompt=system_prompt, tools=tools or [])
         self.agents[name] = agent
@@ -56,7 +55,7 @@ class AIService:
             return True
         return False
 
-    async def invoke(self, prompt: str, agent_name: Optional[str] = None) -> str:
+    async def invoke(self, prompt: str, agent_name: str | None = None) -> str:
         """Send a prompt to the kernel's active LLM and return its response.
 
         Provider errors (including a missing API key) propagate to the caller.
@@ -75,7 +74,7 @@ class AIService:
         logger.info(f"[{agent.name}] OUT: {str(response)[:80]}...")
         return response
 
-    def chat(self, prompt: str, agent_name: Optional[str] = None) -> str:
+    def chat(self, prompt: str, agent_name: str | None = None) -> str:
         """Synchronous wrapper around invoke() for the threaded CLI server."""
         try:
             asyncio.get_running_loop()

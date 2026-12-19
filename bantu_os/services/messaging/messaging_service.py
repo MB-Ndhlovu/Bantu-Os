@@ -82,23 +82,25 @@ class MessagingService(ServiceBase):
     async def telegram_provider_health(self) -> dict[str, Any]:
         """Verify the configured Telegram bot token without sending a message."""
         if not self._telegram_token:
-            raise EnvironmentError("TELEGRAM_BOT_TOKEN not set.")
+            raise OSError("TELEGRAM_BOT_TOKEN not set.")
         url = f"https://api.telegram.org/bot{self._telegram_token}/getMe"
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.get(url) as resp:
-                data = await resp.json()
-                if resp.status >= 400 or not data.get("ok"):
-                    raise RuntimeError(
-                        f"Telegram API error: {data.get('description', data)}"
-                    )
-                bot = data.get("result", {})
-                return {
-                    "provider": "telegram",
-                    "configured": True,
-                    "reachable": True,
-                    "bot_id": bot.get("id"),
-                    "bot_username": bot.get("username", ""),
-                }
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.get(url) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400 or not data.get("ok"):
+                raise RuntimeError(
+                    f"Telegram API error: {data.get('description', data)}"
+                )
+            bot = data.get("result", {})
+            return {
+                "provider": "telegram",
+                "configured": True,
+                "reachable": True,
+                "bot_id": bot.get("id"),
+                "bot_username": bot.get("username", ""),
+            }
 
     # -------------------------------------------------------------------------
     # Tool dispatcher
@@ -144,7 +146,7 @@ class MessagingService(ServiceBase):
         Uses stdlib smtplib in a thread pool to avoid blocking the event loop.
         """
         if not self._smtp_username or not self._smtp_password:
-            raise EnvironmentError(
+            raise OSError(
                 "SMTP_USERNAME / SMTP_PASSWORD not set. " "Cannot send email."
             )
         if not self._smtp_host or not 1 <= self._smtp_port <= 65535:
@@ -193,7 +195,7 @@ class MessagingService(ServiceBase):
         if not all(
             [self._twilio_account_sid, self._twilio_auth_token, self._twilio_from]
         ):
-            raise EnvironmentError(
+            raise OSError(
                 "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and "
                 "TWILIO_FROM_NUMBER must all be set to send SMS."
             )
@@ -211,18 +213,20 @@ class MessagingService(ServiceBase):
         }
         auth = aiohttp.BasicAuth(self._twilio_account_sid, self._twilio_auth_token)
 
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.post(url, data=payload, auth=auth) as resp:
-                data = await resp.json()
-                if resp.status >= 400:
-                    raise RuntimeError(
-                        f"Twilio error {resp.status}: {data.get('message', data)}"
-                    )
-                self._log_operation("send_sms", {"to": to})
-                return {
-                    "sid": data.get("sid", ""),
-                    "status": data.get("status", "queued"),
-                }
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.post(url, data=payload, auth=auth) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400:
+                raise RuntimeError(
+                    f"Twilio error {resp.status}: {data.get('message', data)}"
+                )
+            self._log_operation("send_sms", {"to": to})
+            return {
+                "sid": data.get("sid", ""),
+                "status": data.get("status", "queued"),
+            }
 
     # -------------------------------------------------------------------------
     # Telegram
@@ -244,9 +248,7 @@ class MessagingService(ServiceBase):
         Max text length: 4096 chars. Longer messages are truncated.
         """
         if not self._telegram_token:
-            raise EnvironmentError(
-                "TELEGRAM_BOT_TOKEN not set. Cannot send Telegram messages."
-            )
+            raise OSError("TELEGRAM_BOT_TOKEN not set. Cannot send Telegram messages.")
         if not isinstance(chat_id, str) or not chat_id.strip():
             raise ValueError("chat_id must be a non-empty string")
         if not isinstance(text, str) or not text.strip():
@@ -265,16 +267,18 @@ class MessagingService(ServiceBase):
             "text": text,
         }
 
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.post(url, json=payload) as resp:
-                data = await resp.json()
-                if resp.status >= 400 or not data.get("ok"):
-                    raise RuntimeError(
-                        f"Telegram API error: {data.get('description', data)}"
-                    )
-                result = data.get("result", {})
-                self._log_operation("send_telegram", {"chat_id": chat_id})
-                return {"message_id": result.get("message_id", 0)}
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.post(url, json=payload) as resp,
+        ):
+            data = await resp.json()
+            if resp.status >= 400 or not data.get("ok"):
+                raise RuntimeError(
+                    f"Telegram API error: {data.get('description', data)}"
+                )
+            result = data.get("result", {})
+            self._log_operation("send_telegram", {"chat_id": chat_id})
+            return {"message_id": result.get("message_id", 0)}
 
     async def _resolve_telegram_me(self) -> str:
         """
@@ -283,19 +287,21 @@ class MessagingService(ServiceBase):
         This is the bot's DM chat — we use it when the user passes 'me'.
         """
         url = f"https://api.telegram.org/bot{self._telegram_token}/" f"getUpdates"
-        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
-            async with session.get(url) as resp:
-                data = await resp.json()
-                if not data.get("ok"):
-                    raise RuntimeError(
-                        f"Telegram getUpdates error: {data.get('description', data)}"
-                    )
-                updates = data.get("result", [])
-                for update in updates:
-                    message = update.get("message") or update.get("edited_message")
-                    chat = message.get("chat") if isinstance(message, dict) else None
-                    if isinstance(chat, dict) and chat.get("id") is not None:
-                        return str(chat["id"])
+        async with (
+            aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session,
+            session.get(url) as resp,
+        ):
+            data = await resp.json()
+            if not data.get("ok"):
                 raise RuntimeError(
-                    "No Telegram message updates found. Start a chat with your bot first."
+                    f"Telegram getUpdates error: {data.get('description', data)}"
                 )
+            updates = data.get("result", [])
+            for update in updates:
+                message = update.get("message") or update.get("edited_message")
+                chat = message.get("chat") if isinstance(message, dict) else None
+                if isinstance(chat, dict) and chat.get("id") is not None:
+                    return str(chat["id"])
+            raise RuntimeError(
+                "No Telegram message updates found. Start a chat with your bot first."
+            )

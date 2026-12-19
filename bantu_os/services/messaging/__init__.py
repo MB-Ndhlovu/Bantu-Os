@@ -12,4 +12,4 @@ from bantu_os.services.messaging.messaging_service import MessagingService
 
 TOOL_SCHEMAS = schemas.TOOL_SCHEMAS
 
-__all__ = ["MessagingService", "TOOL_SCHEMAS"]
+__all__ = ["TOOL_SCHEMAS", "MessagingService"]

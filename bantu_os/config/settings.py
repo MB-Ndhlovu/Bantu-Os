@@ -3,14 +3,14 @@ Application settings and configuration.
 """
 
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 # Prefer pydantic-settings (Pydantic v2). Fallback to a no-op BaseSettings to avoid
 # hard dependency during testing if package is absent.
 try:
     from pydantic_settings import BaseSettings  # type: ignore
 except (
-    Exception
+    Exception  # noqa: BLE001 - boundary catch
 ):  # pragma: no cover - fallback for environments without pydantic-settings
 
     class BaseSettings:  # minimal stub
@@ -33,7 +33,7 @@ class Settings(BaseSettings):
 
     # LLM Settings
     DEFAULT_LLM_MODEL: str = "deepseek/deepseek-chat-v3-0324"
-    LLM_API_KEY: Optional[str] = None
+    LLM_API_KEY: str | None = None
     LLM_TEMPERATURE: float = 0.7
 
     # Vector Database
@@ -60,7 +60,7 @@ class Settings(BaseSettings):
         self.VECTOR_DB_PATH.mkdir(parents=True, exist_ok=True)
         self.KNOWLEDGE_GRAPH_PATH.mkdir(parents=True, exist_ok=True)
 
-    def update_from_dict(self, settings_dict: Dict[str, Any]) -> None:
+    def update_from_dict(self, settings_dict: dict[str, Any]) -> None:
         """Update settings from a dictionary."""
         for key, value in settings_dict.items():
             if hasattr(self, key):

@@ -8,7 +8,6 @@ OPENAI_API_KEY or provided explicitly.
 from __future__ import annotations
 
 import os
-from typing import List
 
 import aiohttp
 import numpy as np
@@ -33,7 +32,7 @@ class OpenAIEmbeddingsProvider(EmbeddingsProvider):
                 "OpenAI API key not provided. Set OPENAI_API_KEY or pass api_key."
             )
 
-    async def embed(self, texts: List[str]) -> np.ndarray:
+    async def embed(self, texts: list[str]) -> np.ndarray:
         url = f"{self.base_url}/v1/embeddings"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -44,9 +43,11 @@ class OpenAIEmbeddingsProvider(EmbeddingsProvider):
             "input": texts,
         }
         timeout = aiohttp.ClientTimeout(total=60)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(url, json=payload, headers=headers) as resp:
-                resp.raise_for_status()
-                data = await resp.json()
+        async with (
+            aiohttp.ClientSession(timeout=timeout) as session,
+            session.post(url, json=payload, headers=headers) as resp,
+        ):
+            resp.raise_for_status()
+            data = await resp.json()
         vectors = [item["embedding"] for item in data.get("data", [])]
         return np.array(vectors, dtype=np.float32)
