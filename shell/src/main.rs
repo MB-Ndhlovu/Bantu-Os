@@ -1,13 +1,11 @@
 //! Bantu-OS Shell — AI REPL
 //! Layer 2: Rust shell connecting to Layer 3 Python AI engine.
 
-use rustyline::completion::{Completer, Pair};
+use bantu_shell::completion::CommandCompleter;
+use bantu_shell::session::{self, Session};
 use rustyline::error::ReadlineError;
-use rustyline::highlight::Highlighter;
-use rustyline::hint::Hinter;
 use rustyline::history::DefaultHistory;
-use rustyline::validate::Validator;
-use rustyline::{Context, Editor, Helper};
+use rustyline::Editor;
 use std::io::{self, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,43 +17,30 @@ const HISTORY_FILE: &str = "bantu_os_data/shell_history.txt";
 const DEFAULT_SOCKET_PATH: &str = "/tmp/bantu.sock";
 
 static AI_MODE: AtomicBool = AtomicBool::new(false);
+/// Set by the SIGINT handler installed in `install_sigint_handler`.
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
-struct CommandCompleter {
-    commands: Vec<String>,
+extern "C" fn handle_sigint(_signal: libc::c_int) {
+    INTERRUPTED.store(true, Ordering::SeqCst);
 }
 
-impl Completer for CommandCompleter {
-    type Candidate = Pair;
-
-    fn complete(
-        &self,
-        line: &str,
-        pos: usize,
-        _ctx: &Context<'_>,
-    ) -> rustyline::Result<(usize, Vec<Pair>)> {
-        let start = line[..pos]
-            .rfind(char::is_whitespace)
-            .map_or(0, |index| index + 1);
-        let prefix = &line[start..pos];
-        let matches = self
-            .commands
-            .iter()
-            .filter(|command| command.starts_with(prefix))
-            .map(|command| Pair {
-                display: command.clone(),
-                replacement: command.clone(),
-            })
-            .collect();
-        Ok((start, matches))
+/// Catch Ctrl+C in the shell process itself.
+///
+/// Child processes still get the default action: a handled signal is reset to
+/// `SIG_DFL` on `exec`, so `sh -c` commands still die on Ctrl+C while the REPL
+/// survives and just clears the current line.
+fn install_sigint_handler() {
+    unsafe {
+        libc::signal(libc::SIGINT, handle_sigint as libc::sighandler_t);
     }
 }
 
-impl Hinter for CommandCompleter {
-    type Hint = String;
+/// Printed after Ctrl+C: the line is discarded, the shell stays up.
+fn report_interrupt() {
+    INTERRUPTED.store(false, Ordering::SeqCst);
+    println!();
+    println!("(line cleared — use 'exit' or 'quit' to exit)");
 }
-impl Highlighter for CommandCompleter {}
-impl Validator for CommandCompleter {}
-impl Helper for CommandCompleter {}
 
 fn socket_path() -> std::path::PathBuf {
     std::env::var_os("BANTU_SOCK_PATH")
@@ -66,6 +51,9 @@ fn socket_path() -> std::path::PathBuf {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Bantu-OS Shell v0.1.0 — AI-powered REPL");
     println!("Type 'help' for commands, or chat naturally with the AI.\n");
+    install_sigint_handler();
+
+    let mut session = Session::new();
 
     if !atty::is(atty::Stream::Stdin) {
         let registry = tools::ToolRegistry::new();
@@ -79,7 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if trimmed == "exit" || trimmed == "quit" {
                 break;
             }
-            if let Some(msg) = process_input(trimmed, &registry) {
+            if let Some(msg) = process_input(trimmed, &registry, &mut session) {
                 println!("{}", msg);
             }
         }
@@ -91,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(ed) => ed,
         Err(e) => {
             eprintln!("[shell] readline error: {} — using basic mode", e);
-            run_simple_loop(&registry);
+            run_simple_loop(&registry, &mut session);
             return Ok(());
         }
     };
@@ -99,27 +87,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     check_kernel_status();
 
     loop {
-        let prompt = if AI_MODE.load(Ordering::SeqCst) {
-            "bantu-ai> "
-        } else {
-            "bantu> "
-        };
+        let prompt = session::prompt(AI_MODE.load(Ordering::SeqCst), session.user());
 
-        let readline = editor.readline(prompt);
+        let readline = editor.readline(&prompt);
         match readline {
             Ok(line) => {
+                INTERRUPTED.store(false, Ordering::SeqCst);
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
                 let _ = editor.add_history_entry(line.as_str());
                 save_history(&mut editor);
-                if let Some(msg) = process_input(trimmed, &registry) {
+                if let Some(msg) = process_input(trimmed, &registry, &mut session) {
                     println!("{}", msg);
                 }
             }
             Err(ReadlineError::Interrupted) => {
-                println!("(use 'exit' or 'quit' to exit)");
+                report_interrupt();
                 continue;
             }
             Err(ReadlineError::Eof) => {
@@ -127,6 +112,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 break;
             }
             Err(e) => {
+                // A terminal that cannot be put in raw mode delivers Ctrl+C as a
+                // real SIGINT, which interrupts the read. Keep the shell alive.
+                if INTERRUPTED.swap(false, Ordering::SeqCst) {
+                    report_interrupt();
+                    continue;
+                }
                 eprintln!("Error: {}", e);
                 break;
             }
@@ -140,9 +131,7 @@ fn setup_editor(
     registry: &tools::ToolRegistry,
 ) -> rustyline::Result<Editor<CommandCompleter, DefaultHistory>> {
     let mut editor = Editor::new()?;
-    editor.set_helper(Some(CommandCompleter {
-        commands: shell_commands(registry),
-    }));
+    editor.set_helper(Some(CommandCompleter::new(shell_commands(registry))));
     let history_path = std::path::Path::new(HISTORY_FILE);
     let _ = editor.load_history(history_path);
     Ok(editor)
@@ -158,8 +147,7 @@ fn save_history(editor: &mut Editor<CommandCompleter, DefaultHistory>) {
 
 fn shell_commands(registry: &tools::ToolRegistry) -> Vec<String> {
     let mut commands = vec![
-        "ai", "ai on", "ai off", "clear", "exit", "help", "login", "logout", "quit", "status",
-        "whoami",
+        "ai", "clear", "exit", "help", "login", "logout", "quit", "status", "whoami",
     ]
     .into_iter()
     .map(String::from)
@@ -175,31 +163,37 @@ fn shell_commands(registry: &tools::ToolRegistry) -> Vec<String> {
     commands
 }
 
-fn run_simple_loop(registry: &tools::ToolRegistry) {
+fn run_simple_loop(registry: &tools::ToolRegistry, session: &mut Session) {
     let stdin = io::stdin();
     loop {
-        let prompt = if AI_MODE.load(Ordering::SeqCst) {
-            "bantu-ai> "
-        } else {
-            "bantu> "
-        };
+        let prompt = session::prompt(AI_MODE.load(Ordering::SeqCst), session.user());
         print!("{}", prompt);
         let _ = io::stdout().flush();
         let mut line = String::new();
-        if stdin.read_line(&mut line).is_err() {
-            break;
+        match stdin.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) if INTERRUPTED.swap(false, Ordering::SeqCst) => {
+                report_interrupt();
+                continue;
+            }
+            Err(_) => break,
         }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(msg) = process_input(trimmed, registry) {
+        if let Some(msg) = process_input(trimmed, registry, session) {
             println!("{}", msg);
         }
     }
 }
 
-fn process_input(input: &str, registry: &tools::ToolRegistry) -> Option<String> {
+fn process_input(
+    input: &str,
+    registry: &tools::ToolRegistry,
+    session: &mut Session,
+) -> Option<String> {
     let trimmed = input.trim();
 
     if trimmed.starts_with('{') {
@@ -237,15 +231,35 @@ fn process_input(input: &str, registry: &tools::ToolRegistry) -> Option<String> 
                 return Some("Usage: login <username>".to_string());
             }
             let cmd = serde_json::json!({"cmd": "login", "username": username});
-            return send_kernel_cmd(&serde_json::to_string(&cmd).unwrap());
+            let response = send_kernel_cmd_value(&serde_json::to_string(&cmd).unwrap())?;
+            if response["ok"].as_bool() == Some(true) {
+                let name = response["username"]
+                    .as_str()
+                    .unwrap_or(username)
+                    .to_string();
+                session.login(name);
+            }
+            return Some(format_kernel_response(&response));
         }
         "logout" => {
             let cmd = serde_json::json!({"cmd": "logout"});
-            return send_kernel_cmd(&serde_json::to_string(&cmd).unwrap());
+            let response = send_kernel_cmd_value(&serde_json::to_string(&cmd).unwrap())?;
+            if response["ok"].as_bool() == Some(true) {
+                session.logout();
+            }
+            return Some(format_kernel_response(&response));
         }
         "whoami" => {
             let cmd = serde_json::json!({"cmd": "whoami"});
-            return send_kernel_cmd(&serde_json::to_string(&cmd).unwrap());
+            let response = send_kernel_cmd_value(&serde_json::to_string(&cmd).unwrap())?;
+            if response["ok"].as_bool() == Some(true) {
+                // Keep the prompt in sync with the kernel's view of the session.
+                match response["username"].as_str() {
+                    Some(name) => session.login(name),
+                    None => session.logout(),
+                }
+            }
+            return Some(format_kernel_response(&response));
         }
         _ => {}
     }
@@ -496,6 +510,13 @@ fn get_shell_help() -> String {
 }
 
 fn send_kernel_cmd(json_cmd: &str) -> Option<String> {
+    let response = send_kernel_cmd_value(json_cmd)?;
+    Some(format_kernel_response(&response))
+}
+
+/// Send one command line to the kernel socket and return the parsed response.
+/// Returns `None` (after printing why) when the kernel is unreachable.
+fn send_kernel_cmd_value(json_cmd: &str) -> Option<serde_json::Value> {
     let mut sock = match std::os::unix::net::UnixStream::connect(socket_path()) {
         Ok(s) => s,
         Err(e) => {
@@ -522,17 +543,18 @@ fn send_kernel_cmd(json_cmd: &str) -> Option<String> {
         }
     }
 
-    if let Ok(resp) = serde_json::from_str::<serde_json::Value>(&response) {
-        if resp["ok"].as_bool() == Some(true) {
-            return Some(format_json_value(&resp["result"]));
-        } else {
-            return Some(format!(
-                "Error: {}",
-                resp["error"].as_str().unwrap_or("unknown")
-            ));
-        }
+    match serde_json::from_str::<serde_json::Value>(&response) {
+        Ok(resp) => Some(resp),
+        Err(_) => Some(serde_json::json!({ "ok": true, "result": "(invalid response)" })),
     }
-    Some(String::from("(invalid response)"))
+}
+
+fn format_kernel_response(resp: &serde_json::Value) -> String {
+    if resp["ok"].as_bool() == Some(true) {
+        format_json_value(&resp["result"])
+    } else {
+        format!("Error: {}", resp["error"].as_str().unwrap_or("unknown"))
+    }
 }
 
 fn check_kernel_status() {

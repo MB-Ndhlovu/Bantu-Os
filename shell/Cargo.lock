@@ -75,6 +75,7 @@ version = "0.1.0"
 dependencies = [
  "atty",
  "clap",
+ "libc",
  "rustyline",
  "serde",
  "serde_json",
