@@ -28,10 +28,15 @@ class OpenAIChatProvider(LLMProvider):
         self.base_url: str = kwargs.get("base_url") or os.getenv(
             "OPENAI_BASE_URL", "https://api.openai.com"
         )
+        # Missing API key is validated at call time (see _require_api_key) so
+        # the kernel can boot without credentials.
+
+    def _require_api_key(self) -> str:
         if not self.api_key:
-            raise ValueError(
+            raise RuntimeError(
                 "OpenAI API key not provided. Set OPENAI_API_KEY or pass api_key."
             )
+        return self.api_key
 
     async def generate(
         self,
@@ -40,6 +45,7 @@ class OpenAIChatProvider(LLMProvider):
         max_tokens: Optional[int] = None,
         **kwargs: Any,
     ) -> GenerateResult:
+        api_key = self._require_api_key()
         url = f"{self.base_url.rstrip('/')}/v1/chat/completions"
         payload: Dict[str, Any] = {
             "model": self.model,
@@ -50,7 +56,7 @@ class OpenAIChatProvider(LLMProvider):
             payload["max_tokens"] = max_tokens
 
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
 
