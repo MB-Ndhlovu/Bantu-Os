@@ -18,6 +18,18 @@ pub enum ToolError {
     InvalidArgs(String),
 }
 
+impl std::fmt::Display for ToolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ToolError::ExecutionFailed(msg) => write!(f, "{}", msg.trim_end()),
+            ToolError::NotFound(msg) => write!(f, "{}", msg),
+            ToolError::InvalidArgs(msg) => write!(f, "{}", msg),
+        }
+    }
+}
+
+impl std::error::Error for ToolError {}
+
 #[derive(Debug, Clone)]
 pub struct ToolRegistry {
     tools: HashMap<String, Tool>,
@@ -199,5 +211,15 @@ mod tests {
     fn test_unknown_tool() {
         let registry = ToolRegistry::new();
         assert!(registry.execute("nonexistent", &[]).is_err());
+    }
+
+    #[test]
+    fn test_tool_error_display_is_readable() {
+        let err = ToolError::InvalidArgs("Expected file path".to_string());
+        assert_eq!(err.to_string(), "Expected file path");
+        let err = ToolError::ExecutionFailed("cat: no such file\n".to_string());
+        assert_eq!(err.to_string(), "cat: no such file");
+        let err = ToolError::NotFound("Unknown tool: foo".to_string());
+        assert_eq!(err.to_string(), "Unknown tool: foo");
     }
 }
