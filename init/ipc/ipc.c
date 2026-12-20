@@ -19,7 +19,8 @@ static int ipc_make_fifo(const char* path) {
 }
 
 static void ipc_path_for_pid(char* buf, size_t bufsiz, int32_t pid, int type) {
-    snprintf(buf, bufsiz, "/tmp/bantu_ipc_%d_%c", pid, type == 0 ? 'r' : 'w');
+    /* Callers pass the FIFO kind as the literal character 'r' or 'w'. */
+    snprintf(buf, bufsiz, "/tmp/bantu_ipc_%d_%c", pid, (char)type);
 }
 
 static int write_all(int fd, const void *buffer, size_t length)
@@ -79,7 +80,17 @@ int ipc_endpoint_create(int32_t pid, ipc_endpoint_t* ep) {
 
     ch->pid = pid;
     ch->read_fd = open(rpath, O_RDONLY | O_NONBLOCK);
-    ch->write_fd = open(wpath, O_WRONLY);
+    /* The write FIFO has no peer reader until someone sends to us, so open it
+     * RDWR (Linux never blocks an O_RDWR FIFO open) instead of O_WRONLY. */
+    ch->write_fd = open(wpath, O_RDWR | O_NONBLOCK);
+    if (ch->read_fd < 0 || ch->write_fd < 0) {
+        if (ch->read_fd >= 0) close(ch->read_fd);
+        if (ch->write_fd >= 0) close(ch->write_fd);
+        free(ch);
+        unlink(rpath);
+        unlink(wpath);
+        return BANTU_ERR_IPC_FAILED;
+    }
     ch->next = NULL;
 
     ep->channels = ch;
