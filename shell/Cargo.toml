@@ -1,6 +1,6 @@
 [package]
 name = "bantu-shell"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Bantu-OS AI Shell - Rust REPL for tool dispatch"
 authors = ["Bantu-OS Team"]
