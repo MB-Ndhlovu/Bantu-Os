@@ -470,3 +470,272 @@ fn test_prompt_shows_login_state() {
     shell.send("exit\n");
     assert!(shell.wait_status().success(), "shell exited abnormally");
 }
+
+/// Fake kernel that asks for confirmation once and records every answer the
+/// shell sends back. `explain` gets an update and a fresh prompt; any other
+/// decision completes the goal.
+fn spawn_confirming_kernel(
+    socket_path: &Path,
+    decisions: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    let listener = UnixListener::bind(socket_path).expect("bind fake kernel socket");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone kernel stream"));
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_err() {
+                break;
+            }
+            let prompt = serde_json::json!({
+                "type": "confirmation_required",
+                "step_id": "step-1",
+                "description": "delete /tmp/example",
+                "impact": "removes the file",
+            });
+            let payload = format!("{}\n", prompt);
+            let _ = stream.write_all(payload.as_bytes());
+
+            loop {
+                let mut reply_line = String::new();
+                match reader.read_line(&mut reply_line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                let reply: serde_json::Value =
+                    serde_json::from_str(reply_line.trim()).unwrap_or(serde_json::Value::Null);
+                if reply["cmd"].as_str() != Some("confirm") {
+                    continue;
+                }
+                let decision = reply["decision"].as_str().unwrap_or("").to_string();
+                decisions.lock().unwrap().push(decision.clone());
+                if decision == "explain" {
+                    let update = serde_json::json!({
+                        "type": "goal_update",
+                        "message": "It deletes /tmp/example and nothing else.",
+                    });
+                    let _ = stream.write_all(format!("{}\n", update).as_bytes());
+                    let _ = stream.write_all(format!("{}\n", prompt).as_bytes());
+                    continue;
+                }
+                let done = serde_json::json!({
+                    "type": "goal_complete",
+                    "summary": "Goal complete.",
+                });
+                let _ = stream.write_all(format!("{}\n", done).as_bytes());
+                break;
+            }
+        }
+    });
+}
+
+#[test]
+fn test_confirmation_reprompts_on_bad_input_and_reports_the_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket_path = dir.path().join("bantu.sock");
+    let decisions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    spawn_confirming_kernel(&socket_path, decisions.clone());
+    let socket_env = socket_path.to_string_lossy().to_string();
+
+    let mut shell = PtyShell::spawn(dir.path(), &[("BANTU_SOCK_PATH", &socket_env)]);
+    assert!(shell.wait_for(PROMPT_LOGGED_OUT));
+
+    let mark = shell.output().len();
+    shell.send("ai delete the file\n");
+    assert!(
+        shell.wait_for_from(mark, "Confirmation required"),
+        "confirmation prompt never appeared:\n{}",
+        shell.output()
+    );
+    assert!(
+        shell.wait_for_from(mark, "Your choice [y/s/a/?]:"),
+        "confirmation choice prompt never appeared:\n{}",
+        shell.output()
+    );
+
+    // Garbage is rejected and the prompt comes back instead of skipping.
+    let bad = shell.output().len();
+    shell.send("maybe\n");
+    assert!(
+        shell.wait_for_from(bad, "'maybe' is not a choice"),
+        "bad input was not rejected:\n{}",
+        shell.output()
+    );
+    assert!(
+        shell.wait_for_from(bad, "Your choice [y/s/a/?]:"),
+        "prompt did not come back after bad input:\n{}",
+        shell.output()
+    );
+
+    // An empty answer is rejected too.
+    let empty = shell.output().len();
+    shell.send("\n");
+    assert!(
+        shell.wait_for_from(empty, "No choice entered"),
+        "empty input was not rejected:\n{}",
+        shell.output()
+    );
+
+    // Only now a valid answer is accepted, and it is reported back.
+    let good = shell.output().len();
+    shell.send("y\n");
+    assert!(
+        shell.wait_for_from(good, "-> Approved."),
+        "chosen answer was not shown:\n{}",
+        shell.output()
+    );
+    assert!(
+        shell.wait_for_from(good, "Goal complete."),
+        "goal did not complete after approval:\n{}",
+        shell.output()
+    );
+    assert_eq!(*decisions.lock().unwrap(), vec!["approve".to_string()]);
+    assert!(
+        shell.wait_for_from(good, PROMPT_LOGGED_OUT),
+        "prompt did not come back after confirmation:\n{}",
+        shell.output()
+    );
+    assert!(shell.is_alive());
+
+    shell.send("exit\n");
+    assert!(shell.wait_status().success(), "shell exited abnormally");
+}
+
+#[test]
+fn test_confirmation_explain_is_a_valid_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket_path = dir.path().join("bantu.sock");
+    let decisions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    spawn_confirming_kernel(&socket_path, decisions.clone());
+    let socket_env = socket_path.to_string_lossy().to_string();
+
+    let mut shell = PtyShell::spawn(dir.path(), &[("BANTU_SOCK_PATH", &socket_env)]);
+    assert!(shell.wait_for(PROMPT_LOGGED_OUT));
+
+    let mark = shell.output().len();
+    shell.send("ai delete the file\n");
+    assert!(shell.wait_for_from(mark, "Your choice [y/s/a/?]:"));
+    let asked = shell.output().len();
+    shell.send("?\n");
+    assert!(
+        shell.wait_for_from(asked, "-> Explanation requested."),
+        "explain choice was not shown:\n{}",
+        shell.output()
+    );
+    // The kernel explains and asks again; this time skip.
+    assert!(
+        shell.wait_for_from(asked, "It deletes /tmp/example"),
+        "explanation was not shown:\n{}",
+        shell.output()
+    );
+    let asked_again = shell.output().len();
+    shell.send("s\n");
+    assert!(
+        shell.wait_for_from(asked_again, "-> Skipped."),
+        "skip choice was not shown:\n{}",
+        shell.output()
+    );
+    assert!(
+        shell.wait_for_from(asked_again, "Goal complete."),
+        "goal did not complete after skipping:\n{}",
+        shell.output()
+    );
+    assert_eq!(
+        *decisions.lock().unwrap(),
+        vec!["explain".to_string(), "skip".to_string()]
+    );
+    assert!(shell.wait_for_from(asked_again, PROMPT_LOGGED_OUT));
+
+    shell.send("exit\n");
+    assert!(shell.wait_status().success(), "shell exited abnormally");
+}
+
+#[test]
+fn test_confirmation_ctrl_c_aborts_and_keeps_the_shell_alive() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket_path = dir.path().join("bantu.sock");
+    let decisions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    spawn_confirming_kernel(&socket_path, decisions.clone());
+    let socket_env = socket_path.to_string_lossy().to_string();
+
+    let mut shell = PtyShell::spawn(dir.path(), &[("BANTU_SOCK_PATH", &socket_env)]);
+    assert!(shell.wait_for(PROMPT_LOGGED_OUT));
+
+    let mark = shell.output().len();
+    shell.send("ai delete the file\n");
+    assert!(
+        shell.wait_for_from(mark, "Your choice [y/s/a/?]:"),
+        "confirmation choice prompt never appeared:\n{}",
+        shell.output()
+    );
+    shell.pump(Duration::from_millis(200));
+    shell.interrupt();
+
+    assert!(
+        shell.wait_for_from(mark, "Cancelled — aborting."),
+        "Ctrl+C did not abort the confirmation prompt:\n{}",
+        shell.output()
+    );
+    assert!(
+        shell.wait_for_from(mark, "Goal complete."),
+        "shell did not report the aborted goal:\n{}",
+        shell.output()
+    );
+    assert_eq!(*decisions.lock().unwrap(), vec!["abort".to_string()]);
+    assert!(shell.is_alive(), "Ctrl+C killed the shell");
+    assert!(
+        shell.wait_for_from(mark, PROMPT_LOGGED_OUT),
+        "prompt did not come back after Ctrl+C:\n{}",
+        shell.output()
+    );
+
+    let after = shell.output().len();
+    shell.send("help\n");
+    assert!(
+        shell.wait_for_from(after, "Available commands"),
+        "shell no longer runs commands after Ctrl+C:\n{}",
+        shell.output()
+    );
+
+    shell.send("exit\n");
+    assert!(shell.wait_status().success(), "shell exited abnormally");
+}
+
+#[test]
+fn test_confirmation_end_of_input_aborts() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket_path = dir.path().join("bantu.sock");
+    let decisions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    spawn_confirming_kernel(&socket_path, decisions.clone());
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bantu"))
+        .current_dir(dir.path())
+        .env("BANTU_SOCK_PATH", &socket_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn bantu shell binary");
+    // Send the ai request, then close stdin so the confirmation prompt sees EOF.
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin piped")
+        .write_all(b"ai delete the file\n")
+        .expect("write shell input");
+    drop(child.stdin.take());
+    let out = child.wait_with_output().expect("wait for shell");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "shell exited abnormally: {}", stdout);
+    assert!(
+        stdout.contains("End of input — aborting."),
+        "EOF was not reported as an abort:\n{}",
+        stdout
+    );
+    assert!(
+        !stdout.contains("-> Skipped."),
+        "EOF was silently treated as a skip:\n{}",
+        stdout
+    );
+    assert_eq!(*decisions.lock().unwrap(), vec!["abort".to_string()]);
+}
