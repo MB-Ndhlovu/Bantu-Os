@@ -50,7 +50,53 @@ void test_fifo_permissions(void)
         assert((st.st_mode & 0777) == 0600);
         assert((st.st_mode & 0077) == 0);
     }
-    assert(found > 0);
+    assert(found == 2);
+
+    ipc_endpoint_destroy(&ep);
+    cleanup_fifos(pid);
+    printf("[test] PASS\n");
+}
+
+/* Regression: read and write FIFOs must be two distinct paths (the path helper
+ * once collapsed both to the 'w' path, so only one FIFO was ever created). */
+void test_distinct_read_write_fifos(void)
+{
+    printf("[test] test_distinct_read_write_fifos...\n");
+    int32_t pid = (int32_t)getpid();
+    cleanup_fifos(pid);
+
+    ipc_endpoint_t ep = {0};
+    assert(ipc_endpoint_create(pid, &ep) == BANTU_OK);
+
+    char rpath[128], wpath[128];
+    fifo_path(rpath, sizeof(rpath), pid, 'r');
+    fifo_path(wpath, sizeof(wpath), pid, 'w');
+    assert(strcmp(rpath, wpath) != 0);
+
+    struct stat rst, wst;
+    assert(stat(rpath, &rst) == 0);
+    assert(stat(wpath, &wst) == 0);
+    assert(S_ISFIFO(rst.st_mode));
+    assert(S_ISFIFO(wst.st_mode));
+    assert(rst.st_ino != wst.st_ino);
+    assert((rst.st_mode & 0777) == 0600);
+    assert((wst.st_mode & 0777) == 0600);
+
+    /* The endpoint's read fd reads the read FIFO, and a send lands on it. */
+    assert(ep.channels != NULL && ep.channels->read_fd >= 0);
+    assert(ep.channels != NULL && ep.channels->write_fd >= 0);
+
+    ipc_message_t msg = {0};
+    msg.magic = IPC_MAGIC;
+    msg.type = IPC_MSG_NOTIFY;
+    msg.sender_pid = 12345;
+    msg.receiver_pid = pid;
+    assert(ipc_send(&ep, pid, &msg) == BANTU_OK);
+
+    ipc_message_t got = {0};
+    assert(ipc_recv(&ep, &got, 1000) == BANTU_OK);
+    assert(got.receiver_pid == pid);
+    assert(got.type == IPC_MSG_NOTIFY);
 
     ipc_endpoint_destroy(&ep);
     cleanup_fifos(pid);
@@ -100,6 +146,7 @@ int main(void)
     printf("=== Bantu-OS IPC tests ===\n");
 
     test_fifo_permissions();
+    test_distinct_read_write_fifos();
     test_message_roundtrip();
 
     printf("\n=== ALL TESTS PASSED ===\n");
