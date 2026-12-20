@@ -36,6 +36,11 @@ Responses — always the envelope {"ok": true, "result": ...} on success or
   logs     → result: {"service": <name>, "lines": [str, ...], "count": int}
                       (at most TAIL_LINES trailing lines)
   shutdown → result: {"message": "shutting down"}  (then the daemon exits)
+
+Services started here are also registered with the C init registry socket
+(``BANTU_INIT_REGISTRY_SOCKET``, default /run/bantu/init.sock) through the
+Supervisor: register on start, heartbeat while running, unregister on stop.
+A missing registry socket is tolerated (the daemon reads supervisor state).
 """
 
 from __future__ import annotations
