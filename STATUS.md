@@ -8,7 +8,7 @@
 
 ## Current Phase
 
-**Phase 4 (CI, integrations, security reconciliation) in progress. The first public pre-alpha release, `v0.1.0`, is prepared from the verified `main` baseline.**
+**Phase 4 (CI, integrations, security reconciliation) in progress. `v0.2.0` (cross-layer hardening) is the current pre-alpha release, tagged from the verified `main` baseline; `v0.1.0` was the first public pre-alpha.**
 
 Working stack: Linux kernel → C init (PID 1) → Rust shell REPL → Python AI kernel + services. The canonical end-to-end demo boots the full stack and exercises the wired service bridge.
 

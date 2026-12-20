@@ -49,7 +49,10 @@ fn socket_path() -> std::path::PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    println!("Bantu-OS Shell v0.1.0 — AI-powered REPL");
+    println!(
+        "Bantu-OS Shell v{} — AI-powered REPL",
+        env!("CARGO_PKG_VERSION")
+    );
     println!("Type 'help' for commands, or chat naturally with the AI.\n");
     install_sigint_handler();
 
