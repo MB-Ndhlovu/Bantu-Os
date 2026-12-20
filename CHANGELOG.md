@@ -59,7 +59,8 @@ All notable changes to Bantu-OS are documented here. The format follows [Keep a 
 ### Known limitations
 
 - GitHub Actions still fails every job before any step runs (repository billing lock); local gates are the verification path
-- Sandbox-network tests fail in environments without outbound network access
+- The Docker image build has not been verified (no Docker or Podman on the verification machine)
+- Credential-gated messaging, fintech, and crypto providers are not exercised without provider keys
 
 ---
 
