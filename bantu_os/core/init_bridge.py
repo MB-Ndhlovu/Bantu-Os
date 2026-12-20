@@ -71,12 +71,15 @@ class InitBridge:
     # Registration
     # -------------------------------------------------------------------------
 
-    def register(self) -> bool:
+    def register(self, pid: int | None = None) -> bool:
         """
         Register this service with the C init registry.
 
         Sends: {"cmd": "register", "name": "<service_name>", "pid": <pid>}
         Expected: {"ok": true, "message": "registered"} or similar
+
+        ``pid`` defaults to the current process; pass the pid of the process
+        being registered (e.g. a supervised child) to report that instead.
 
         Returns True on success, False on failure.
         """
@@ -86,7 +89,7 @@ class InitBridge:
                 {
                     "cmd": "register",
                     "name": self.service_name,
-                    "pid": os.getpid(),
+                    "pid": os.getpid() if pid is None else pid,
                 }
             )
             self._registered = True
@@ -115,14 +118,17 @@ class InitBridge:
     # Heartbeat
     # -------------------------------------------------------------------------
 
-    def heartbeat(self) -> bool:
+    def heartbeat(self, pid: int | None = None) -> bool:
         """
         Send a heartbeat to the C init to signal the service is healthy.
 
         Returns True if the init acknowledges, False otherwise.
         """
+        payload: dict = {"cmd": "heartbeat", "name": self.service_name}
+        if pid is not None:
+            payload["pid"] = pid
         try:
-            resp = self._send({"cmd": "heartbeat", "name": self.service_name})
+            resp = self._send(payload)
             return resp.get("ok", False)
         except Exception:  # noqa: BLE001 - boundary catch
             return False
