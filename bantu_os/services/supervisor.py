@@ -7,6 +7,7 @@ child processes with automatic restart on crash.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import signal
@@ -16,12 +17,17 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bantu_os.core.init_bridge import InitBridge
+
 logger = logging.getLogger(__name__)
 
 # Paths
 RUN_DIR = Path("/var/run/bantu")
 LOG_DIR = Path("/var/log/bantu")
 SOCKET_PATH = Path("/tmp/bantu.sock")
+
+DEFAULT_INIT_REGISTRY_SOCKET = "/run/bantu/init.sock"
+DEFAULT_HEARTBEAT_INTERVAL = 10.0
 
 SERVICE_KERNEL = "kernel"
 SERVICE_SHELL = "shell"
@@ -54,10 +60,78 @@ class ServiceDefinition:
 class Supervisor:
     """Manages Bantu-OS services as supervised child processes."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        registry_socket: str | None = None,
+        heartbeat_interval: float = DEFAULT_HEARTBEAT_INTERVAL,
+    ) -> None:
         self.services: dict[str, ServiceDefinition] = {}
         self._shutdown_requested = False
         self._monitor_task: asyncio.Task[None] | None = None
+        self._registry_socket = registry_socket
+        self._heartbeat_interval = heartbeat_interval
+        self._bridges: dict[str, InitBridge] = {}
+        self._registered: set[str] = set()
+        self._heartbeat_tasks: dict[str, asyncio.Task[None]] = {}
+
+    # ── C init registry ──────────────────────────────────────────────────────
+
+    def _registry_path(self) -> str:
+        """Resolve the C init registry socket path (env override wins)."""
+        if self._registry_socket:
+            return self._registry_socket
+        return os.environ.get(
+            "BANTU_INIT_REGISTRY_SOCKET", DEFAULT_INIT_REGISTRY_SOCKET
+        )
+
+    async def _register_service(self, name: str, pid: int | None) -> bool:
+        """Register a running service with the C init registry, if present."""
+        await self._unregister_service(name)
+        bridge = InitBridge(service_name=name, socket_path=self._registry_path())
+        loop = asyncio.get_running_loop()
+        registered = await loop.run_in_executor(None, bridge.register, pid)
+        if not registered:
+            return False
+        self._bridges[name] = bridge
+        self._registered.add(name)
+        self._heartbeat_tasks[name] = asyncio.create_task(
+            self._heartbeat_loop(name, bridge, pid)
+        )
+        return True
+
+    async def _heartbeat_loop(
+        self, name: str, bridge: InitBridge, pid: int | None
+    ) -> None:
+        """Send heartbeats for a running service until cancelled or gone."""
+        loop = asyncio.get_running_loop()
+        while True:
+            await asyncio.sleep(self._heartbeat_interval)
+            try:
+                ok = await loop.run_in_executor(None, bridge.heartbeat, pid)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - registry is best-effort
+                ok = False
+            if not ok:
+                # Init socket went away — stop heartbeating silently.
+                self._registered.discard(name)
+                return
+
+    async def _unregister_service(self, name: str) -> None:
+        """Stop heartbeats and unregister a service from the C init registry."""
+        task = self._heartbeat_tasks.pop(name, None)
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        if name not in self._registered:
+            return
+        self._registered.discard(name)
+        bridge = self._bridges.pop(name, None)
+        if bridge is None:
+            return
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, bridge.unregister)
 
     def register_services(self, project_root: Path) -> None:
         """Register all Bantu-OS services."""
@@ -135,6 +209,7 @@ class Supervisor:
         svc.pid = proc.pid
         svc.proc = proc
         svc.pid_file.write_text(str(proc.pid))
+        await self._register_service(name, proc.pid)
         logger.info("[supervisor] %s started (PID %s)", name, proc.pid)
         return True
 
@@ -150,6 +225,7 @@ class Supervisor:
             svc.pid = None
             if svc.pid_file.exists():
                 svc.pid_file.unlink()
+            await self._unregister_service(name)
             return True
 
         logger.info("[supervisor] Stopping %s (PID %s)", name, svc.pid)
@@ -158,6 +234,7 @@ class Supervisor:
         except ProcessLookupError:
             logger.info("[supervisor] %s already dead", name)
             svc.pid = None
+            await self._unregister_service(name)
             return True
 
         # Wait for graceful shutdown
@@ -174,6 +251,7 @@ class Supervisor:
         svc.proc = None
         if svc.pid_file.exists():
             svc.pid_file.unlink()
+        await self._unregister_service(name)
         logger.info("[supervisor] %s stopped", name)
         return True
 
@@ -252,6 +330,7 @@ class Supervisor:
                     svc.proc = None
                     if svc.pid_file.exists():
                         svc.pid_file.unlink()
+                    await self._unregister_service(name)
 
                     if restart_count[name] <= svc.max_restarts:
                         await asyncio.sleep(svc.restart_delay)
