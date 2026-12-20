@@ -7,6 +7,10 @@ Tests that:
 - File, process, and network services return correct results
 """
 
+import os
+import socket
+
+import psutil
 import pytest
 
 from bantu_os.core.kernel.kernel import Kernel
@@ -138,11 +142,21 @@ def test_process_service_get_system_stats(kernel_with_services):
 
 
 def test_process_service_process_exists(kernel_with_services):
-    """ProcessService check_process_exists works for PID 1 and non-existent."""
+    """ProcessService check_process_exists works for a live PID and non-existent."""
     ps = kernel_with_services.use_tool("process")
 
-    assert ps.check_process_exists(1) is True  # PID 1 always exists
+    # The current process always exists, in any PID namespace.
+    assert ps.check_process_exists(os.getpid()) is True
     assert ps.check_process_exists(99999999) is False
+
+
+def test_process_service_pid1_exists(kernel_with_services):
+    """ProcessService sees PID 1 — skipped in sandboxes that hide PID 1."""
+    if not psutil.pid_exists(1):
+        pytest.skip("PID 1 is not visible in this sandbox/container PID namespace")
+
+    ps = kernel_with_services.use_tool("process")
+    assert ps.check_process_exists(1) is True
 
 
 def test_network_service_dns_lookup(kernel_with_services):
@@ -155,8 +169,21 @@ def test_network_service_dns_lookup(kernel_with_services):
     assert len(result["addresses"]) > 0
 
 
+def _has_outbound_route() -> bool:
+    """True if this environment can open an outbound IPv4 route."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+        return True
+    except OSError:
+        return False
+
+
 def test_network_service_local_ip(kernel_with_services):
     """NetworkService get_local_ip returns a valid-looking IP."""
+    if not _has_outbound_route():
+        pytest.skip("sandbox has no outbound IPv4 route; local IP detection needs one")
+
     ns = kernel_with_services.use_tool("network")
 
     result = ns.get_local_ip()
