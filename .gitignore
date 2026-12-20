@@ -41,6 +41,12 @@ bantu_os_data/
 # Rust
 shell/target/
 
+# C init build output
+init/bantu-init
+init/bantu_init
+init/tests/test_services
+init/tests/test_ipc
+
 # OS
 Thumbs.db
 onyx-main/

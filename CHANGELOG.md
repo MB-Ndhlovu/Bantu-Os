@@ -16,6 +16,53 @@ All notable changes to Bantu-OS are documented here. The format follows [Keep a 
 
 ---
 
+## [0.2.0] — unreleased
+
+**Cross-layer hardening release.** Lands the fixes and shell/init work from PRs #27–#43: the layers are now wired to each other end to end, the C init builds from source in a clean checkout, and the shell survives interactive use.
+
+### Added
+
+- `--provider`, `--model`, and `--api-key` options on the kernel socket server (#32)
+- `GoalPlanner` now plans with the session kernel's own LLM (#34)
+- Shell: Ctrl+C is survivable, the prompt shows login state, and path and `ai` subcommand completion is available (#37)
+- Shell: AI confirmations re-prompt until a valid choice is made, and abort cleanly on EOF or Ctrl+C (#39)
+- Service manager registers its services with the C init registry socket (#42), including the admin daemon services (#43)
+- IPC tests are built and run in the CI config; the C init build now compiles `ipc.c` (#29)
+
+### Changed
+
+- HTTP API reconciled with the kernel socket line protocol, with a real-socket test (#28)
+- AI service and engine tools wired to the real kernel and services instead of placeholders (#31)
+- `bantu-admin` CLI and the service manager contract aligned (#33)
+- Shell documentation matches current shell behaviour (`SHELL.md`) (#41)
+- Compiled C artifacts (`init/bantu-init`, `init/bantu_init`, `*.o`, `init/tests/test_services`) are no longer tracked in git; build output is ignored
+- Ruff and Black gates pass across `bantu_os/` and `tests/` (#35)
+
+### Fixed
+
+- Kernel boots without an LLM key; LLM calls fail at call time when no key is set (#27)
+- C init IPC FIFOs restricted to `0600` permissions (#29)
+- Read and write IPC FIFOs given distinct paths (#38)
+- Legacy ChromaDB collection configs are repaired when opened (#30)
+- Admin socket locked to `0600` (#33)
+- Shell routes unknown commands to the `sh` fallback and prints readable tool errors (#36)
+- Environment-dependent PID 1 and local-IP kernel tests skip cleanly in sandboxes (#40)
+
+### Verification
+
+- Python: `425 passed, 8 skipped`
+- Rust: shell library and binary tests passed (25 each) plus 18 integration tests
+- C init: built with `-Wall -Wextra -Werror`; service registry and IPC tests passed
+- Ruff and Black checks passed
+- Full-stack demo (`bash scripts/demo.sh`) completed successfully
+
+### Known limitations
+
+- GitHub Actions still fails every job before any step runs (repository billing lock); local gates are the verification path
+- Sandbox-network tests fail in environments without outbound network access
+
+---
+
 ## [0.1.0] — 2026-08-04
 
 **First public pre-alpha release.** This release establishes the working cross-layer foundation of Bantu-OS: a Linux-based, AI-native operating-system layer built with C, Rust, and Python.
@@ -65,4 +112,5 @@ All notable changes to Bantu-OS are documented here. The format follows [Keep a 
 - ServiceManager discovery, health checks, auto-restart, and event hooks
 
 [Unreleased]: https://github.com/MB-Ndhlovu/Bantu-Os/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/MB-Ndhlovu/Bantu-Os/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/MB-Ndhlovu/Bantu-Os/releases/tag/v0.1.0
