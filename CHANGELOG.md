@@ -16,7 +16,7 @@ All notable changes to Bantu-OS are documented here. The format follows [Keep a 
 
 ---
 
-## [0.2.0] — unreleased
+## [0.2.0] — 2026-12-20
 
 **Cross-layer hardening release.** Lands the fixes and shell/init work from PRs #27–#43: the layers are now wired to each other end to end, the C init builds from source in a clean checkout, and the shell survives interactive use.
 
@@ -112,6 +112,6 @@ All notable changes to Bantu-OS are documented here. The format follows [Keep a 
 - Multi-user sessions with isolated AI contexts, token budgets, and tool permissions
 - ServiceManager discovery, health checks, auto-restart, and event hooks
 
-[Unreleased]: https://github.com/MB-Ndhlovu/Bantu-Os/compare/v0.1.0...HEAD
-[0.2.0]: https://github.com/MB-Ndhlovu/Bantu-Os/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/MB-Ndhlovu/Bantu-Os/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/MB-Ndhlovu/Bantu-Os/releases/tag/v0.2.0
 [0.1.0]: https://github.com/MB-Ndhlovu/Bantu-Os/releases/tag/v0.1.0

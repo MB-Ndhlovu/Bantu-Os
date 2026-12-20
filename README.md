@@ -191,7 +191,7 @@ Runs in ~30 seconds, no credentials required.
 ▶ STEP 10: Rust shell — connects to kernel over the same socket
 [INFO]  Running: echo 'help' | /home/workspace/bantu_os/shell/target/release/bantu
 
-    Bantu-OS Shell v0.1.0 — AI-powered REPL
+    Bantu-OS Shell v0.2.0 — AI-powered REPL
     Type 'help' for commands, or chat naturally with the AI.
     
     [boot] Unix socket found at /tmp/bantu.sock
@@ -286,16 +286,18 @@ The demo proves the kernel + service stack works end-to-end with zero configurat
 
 ## 🚀 Roadmap
 
-Current phase definitions are maintained in [STATUS.md](STATUS.md). The canonical roadmap is:
+**v0.2.0 — Cross-layer hardening — released 2026-12-20.** The C init, Rust shell, Python AI kernel, and services are wired together end to end: keyless kernel boot, HTTP API ↔ kernel socket reconciled, real AI paths, services registering with the C init registry socket, `0600` IPC FIFOs with distinct read/write paths, and a shell that survives interactive use. See [CHANGELOG.md](CHANGELOG.md) for details and [STATUS.md](STATUS.md) for current status.
 
-```text
-Phase 1 — Foundation: C init, Rust shell, Python AI engine, memory
-Phase 2 — Connectivity: messaging, fintech, and crypto services
-Phase 3 — Ecosystem: IoT, hardware, multi-user sessions, and ServiceManager
-Phase 4 — Scale: hardware prototypes, partnerships, and rollout
-```
+### 0.3.0 — Planned
 
-Phase 2 and Phase 3 services are implemented with unit tests, but live-provider integration tests are still required before those phases can be called complete.
+- Docker image build and boot verification on a Docker-capable runner
+- IPC authentication and replay protection before exposing the TCP listener beyond localhost
+- Live-provider integration tests for messaging, fintech, and crypto with credentials isolated from source control
+- Explicit Ruff configuration or a raised Python floor
+- Resolution of the remaining pytest async-marker warnings
+- Raspberry Pi hardware prototype
+
+The underlying phase plan remains: Phase 1 Foundation (C init, Rust shell, Python AI engine, memory), Phase 2 Connectivity (messaging, fintech, crypto), Phase 3 Ecosystem (IoT, hardware, multi-user sessions, ServiceManager), Phase 4 Scale (hardware prototypes, partnerships, rollout). Phase definitions and next steps are tracked in [STATUS.md](STATUS.md).
 
 ---
 
