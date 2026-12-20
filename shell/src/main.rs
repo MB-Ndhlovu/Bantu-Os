@@ -58,8 +58,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !atty::is(atty::Stream::Stdin) {
         let registry = tools::ToolRegistry::new();
         check_kernel_status();
-        let stdin = std::io::stdin();
-        for line in stdin.lines().map_while(Result::ok) {
+        // Read one line at a time so stdin is not locked while a command runs:
+        // an AI confirmation prompt reads the next line from the same stdin.
+        loop {
+            let mut line = String::new();
+            match std::io::stdin().read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
@@ -326,6 +332,220 @@ fn run_shell_fallback(trimmed: &str) -> Option<String> {
     }
 }
 
+/// What the user picked at an AI confirmation prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConfirmChoice {
+    Approve,
+    Skip,
+    Abort,
+    Explain,
+}
+
+impl ConfirmChoice {
+    /// Accept the single-letter shortcuts and their spelled-out forms.
+    fn parse(input: &str) -> Option<Self> {
+        match input.trim().to_lowercase().as_str() {
+            "y" | "yes" => Some(Self::Approve),
+            "s" | "skip" => Some(Self::Skip),
+            "a" | "abort" => Some(Self::Abort),
+            "?" | "explain" => Some(Self::Explain),
+            _ => None,
+        }
+    }
+
+    /// Decision sent to the kernel in the `confirm` message.
+    fn decision(self) -> &'static str {
+        match self {
+            Self::Approve => "approve",
+            Self::Skip => "skip",
+            Self::Abort => "abort",
+            Self::Explain => "explain",
+        }
+    }
+
+    /// Printed back to the user once the answer is accepted.
+    fn confirmation_line(self) -> &'static str {
+        match self {
+            Self::Approve => "   -> Approved.",
+            Self::Skip => "   -> Skipped.",
+            Self::Abort => "   -> Aborted.",
+            Self::Explain => "   -> Explanation requested.",
+        }
+    }
+}
+
+/// Prompt shown before each confirmation answer.
+const CONFIRM_PROMPT: &str = "   Your choice [y/s/a/?]: ";
+
+/// Keep asking until the user gives a valid choice.
+///
+/// `next_line` returns `Ok(Some(line))` for an answer, `Ok(None)` for end of
+/// input and `Err(Interrupted)` for Ctrl+C. Both end-of-input and Ctrl+C count
+/// as aborting the action; any other read error is returned to the caller.
+fn read_confirmation_choice<F, W>(mut next_line: F, out: &mut W) -> io::Result<ConfirmChoice>
+where
+    F: FnMut() -> io::Result<Option<String>>,
+    W: Write,
+{
+    loop {
+        write!(out, "{}", CONFIRM_PROMPT)?;
+        out.flush()?;
+        match next_line() {
+            Ok(Some(line)) => {
+                if let Some(choice) = ConfirmChoice::parse(&line) {
+                    writeln!(out, "{}", choice.confirmation_line())?;
+                    out.flush()?;
+                    return Ok(choice);
+                }
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    writeln!(
+                        out,
+                        "   No choice entered — please answer y (approve), s (skip), a (abort) or ? (explain)."
+                    )?;
+                } else {
+                    writeln!(
+                        out,
+                        "   '{}' is not a choice — please answer y (approve), s (skip), a (abort) or ? (explain).",
+                        trimmed
+                    )?;
+                }
+                out.flush()?;
+            }
+            Ok(None) => {
+                writeln!(out)?;
+                writeln!(out, "   End of input — aborting.")?;
+                out.flush()?;
+                return Ok(ConfirmChoice::Abort);
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                writeln!(out)?;
+                writeln!(out, "   Cancelled — aborting.")?;
+                out.flush()?;
+                return Ok(ConfirmChoice::Abort);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// SIGINT handler used while a confirmation answer is being read: record the
+/// interrupt so the prompt can stop waiting for an answer.
+extern "C" fn handle_sigint_prompt(_signal: libc::c_int) {
+    INTERRUPTED.store(true, Ordering::SeqCst);
+}
+
+/// Installs `handle_sigint_prompt` for as long as it lives, then puts back
+/// whatever handler was there before.
+///
+/// The REPL's editor installs its own SIGINT handler, so the prompt must save
+/// and restore the current one rather than relying on the shell's startup
+/// handler. No SA_RESTART: a blocking `poll` returns EINTR on Ctrl+C.
+struct PromptSigintGuard {
+    previous: libc::sigaction,
+    installed: bool,
+}
+
+impl PromptSigintGuard {
+    fn install() -> Self {
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = handle_sigint_prompt as *const () as libc::sighandler_t;
+            libc::sigemptyset(&mut action.sa_mask);
+            action.sa_flags = 0;
+            let mut previous: libc::sigaction = std::mem::zeroed();
+            let installed = libc::sigaction(libc::SIGINT, &action, &mut previous) == 0;
+            Self {
+                previous,
+                installed,
+            }
+        }
+    }
+}
+
+impl Drop for PromptSigintGuard {
+    fn drop(&mut self) {
+        if self.installed {
+            unsafe {
+                libc::sigaction(libc::SIGINT, &self.previous, std::ptr::null_mut());
+            }
+        }
+    }
+}
+
+/// Read one line of the confirmation answer from stdin.
+///
+/// On a terminal the wait goes through `poll(2)` with a prompt-scoped SIGINT
+/// handler, so Ctrl+C stops the wait and is reported as
+/// `ErrorKind::Interrupted`. End of input is `Ok(None)`. Piped stdin has no
+/// Ctrl+C to catch, so `read_line` is used and its EOF is `Ok(None)`.
+fn read_confirmation_answer() -> io::Result<Option<String>> {
+    if !atty::is(atty::Stream::Stdin) {
+        let mut line = String::new();
+        return match io::stdin().read_line(&mut line) {
+            Ok(0) => Ok(None),
+            Ok(_) => Ok(Some(line)),
+            Err(e) => Err(e),
+        };
+    }
+
+    use std::os::unix::io::AsRawFd;
+    let stdin = io::stdin();
+    let fd = stdin.as_raw_fd();
+    let mut bytes: Vec<u8> = Vec::new();
+    INTERRUPTED.store(false, Ordering::SeqCst);
+    let _sigint_guard = PromptSigintGuard::install();
+    loop {
+        if INTERRUPTED.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C"));
+        }
+        let mut fds = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ready = unsafe { libc::poll(&mut fds, 1, 200) };
+        if ready < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue; // SIGINT: re-check the flag at the top of the loop
+            }
+            return Err(err);
+        }
+        if ready == 0 {
+            continue;
+        }
+        if INTERRUPTED.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C"));
+        }
+        let mut chunk = [0u8; 256];
+        let n = unsafe { libc::read(fd, chunk.as_mut_ptr().cast(), chunk.len()) };
+        if n < 0 {
+            let err = io::Error::last_os_error();
+            if matches!(
+                err.kind(),
+                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+            ) {
+                continue;
+            }
+            return Err(err);
+        }
+        if n == 0 {
+            if bytes.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        let chunk = &chunk[..n as usize];
+        if let Some(end) = chunk.iter().position(|&b| b == b'\n') {
+            bytes.extend_from_slice(&chunk[..=end]);
+            break;
+        }
+        bytes.extend_from_slice(chunk);
+    }
+    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
 fn handle_ai_input(input: &str) {
     let query = input.strip_prefix("ai ").map(str::trim).unwrap_or(input);
     if query.is_empty() {
@@ -399,27 +619,28 @@ fn handle_ai_input(input: &str) {
                     println!("   Impact: {}", impact);
                 }
                 println!("   [Y] Approve   [S] Skip   [A] Abort   [?] Explain");
-                use std::io::Write;
-                let mut input_buf = String::new();
-                let _ = std::io::stdin().read_line(&mut input_buf);
-                let choice = input_buf.trim().to_lowercase();
-                let decision = match choice.as_str() {
-                    "y" | "yes" => "approve",
-                    "a" | "abort" => "abort",
-                    "?" | "explain" => "explain",
-                    _ => "skip",
+                let stdout = io::stdout();
+                let choice = match read_confirmation_choice(
+                    read_confirmation_answer,
+                    &mut stdout.lock(),
+                ) {
+                    Ok(choice) => choice,
+                    Err(e) => {
+                        println!("Failed to read confirmation: {}", e);
+                        ConfirmChoice::Abort
+                    }
                 };
                 let reply = serde_json::json!({
                     "cmd": "confirm",
                     "step_id": step_id,
-                    "decision": decision,
+                    "decision": choice.decision(),
                 });
                 let payload = format!("{}\n", serde_json::to_string(&reply).unwrap());
                 if let Err(e) = sock.write_all(payload.as_bytes()) {
                     println!("Failed to send confirmation: {}", e);
                     return;
                 }
-                let _ = std::io::stdout().flush();
+                let _ = io::stdout().flush();
             }
             "goal_complete" => {
                 println!("\n{}", resp["summary"].as_str().unwrap_or(""));
@@ -588,4 +809,136 @@ fn get_status() -> String {
         s.push_str("\nHint: Run ./start.sh to start the kernel server");
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// Build a `next_line` source from a scripted list of answers; `None`
+    /// yields end of input and `Some(Err(..))` yields a read error.
+    fn scripted(
+        answers: Vec<Result<Option<&'static str>, io::ErrorKind>>,
+    ) -> impl FnMut() -> io::Result<Option<String>> {
+        let queue = RefCell::new(std::collections::VecDeque::from(answers));
+        move || match queue.borrow_mut().pop_front() {
+            Some(Ok(Some(line))) => Ok(Some(line.to_string())),
+            Some(Ok(None)) => Ok(None),
+            Some(Err(kind)) => Err(io::Error::new(kind, "scripted error")),
+            None => Ok(None),
+        }
+    }
+
+    #[test]
+    fn confirm_choice_parses_letters_and_words() {
+        assert_eq!(ConfirmChoice::parse("y"), Some(ConfirmChoice::Approve));
+        assert_eq!(ConfirmChoice::parse(" YES \n"), Some(ConfirmChoice::Approve));
+        assert_eq!(ConfirmChoice::parse("s"), Some(ConfirmChoice::Skip));
+        assert_eq!(ConfirmChoice::parse("Skip"), Some(ConfirmChoice::Skip));
+        assert_eq!(ConfirmChoice::parse("a"), Some(ConfirmChoice::Abort));
+        assert_eq!(ConfirmChoice::parse("abort"), Some(ConfirmChoice::Abort));
+        assert_eq!(ConfirmChoice::parse("?"), Some(ConfirmChoice::Explain));
+        assert_eq!(ConfirmChoice::parse("explain"), Some(ConfirmChoice::Explain));
+        assert_eq!(ConfirmChoice::parse(""), None);
+        assert_eq!(ConfirmChoice::parse("n"), None);
+        assert_eq!(ConfirmChoice::parse("maybe"), None);
+    }
+
+    #[test]
+    fn decision_wire_values_match_the_kernel_protocol() {
+        assert_eq!(ConfirmChoice::Approve.decision(), "approve");
+        assert_eq!(ConfirmChoice::Skip.decision(), "skip");
+        assert_eq!(ConfirmChoice::Abort.decision(), "abort");
+        assert_eq!(ConfirmChoice::Explain.decision(), "explain");
+    }
+
+    #[test]
+    fn confirmation_reprompts_on_empty_and_unknown_input_then_accepts() {
+        let mut out: Vec<u8> = Vec::new();
+        let choice = read_confirmation_choice(
+            scripted(vec![
+                Ok(Some("\n")),
+                Ok(Some("maybe\n")),
+                Ok(Some("y\n")),
+            ]),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(choice, ConfirmChoice::Approve);
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text.matches(CONFIRM_PROMPT).count(), 3, "{}", text);
+        assert!(text.contains("No choice entered"), "{}", text);
+        assert!(text.contains("'maybe' is not a choice"), "{}", text);
+        assert!(text.contains("-> Approved."), "{}", text);
+    }
+
+    #[test]
+    fn confirmation_each_valid_choice_says_what_was_chosen() {
+        for (answer, expected, printed) in [
+            ("s\n", ConfirmChoice::Skip, "-> Skipped."),
+            ("a\n", ConfirmChoice::Abort, "-> Aborted."),
+            ("?\n", ConfirmChoice::Explain, "-> Explanation requested."),
+            ("YES\n", ConfirmChoice::Approve, "-> Approved."),
+        ] {
+            let mut out: Vec<u8> = Vec::new();
+            let choice =
+                read_confirmation_choice(scripted(vec![Ok(Some(answer))]), &mut out).unwrap();
+            assert_eq!(choice, expected);
+            let text = String::from_utf8(out).unwrap();
+            assert_eq!(text.matches(CONFIRM_PROMPT).count(), 1, "{}", text);
+            assert!(text.contains(printed), "answer {:?}: {}", answer, text);
+        }
+    }
+
+    #[test]
+    fn confirmation_treats_end_of_input_as_abort() {
+        let mut out: Vec<u8> = Vec::new();
+        let choice =
+            read_confirmation_choice(scripted(vec![Ok(None)]), &mut out).unwrap();
+        assert_eq!(choice, ConfirmChoice::Abort);
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("End of input — aborting."), "{}", text);
+        assert!(!text.contains("-> Skipped."), "{}", text);
+    }
+
+    #[test]
+    fn confirmation_treats_ctrl_c_as_abort() {
+        let mut out: Vec<u8> = Vec::new();
+        let choice = read_confirmation_choice(
+            scripted(vec![Err(io::ErrorKind::Interrupted)]),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(choice, ConfirmChoice::Abort);
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("Cancelled — aborting."), "{}", text);
+    }
+
+    #[test]
+    fn confirmation_reprompts_after_invalid_input_before_ctrl_c() {
+        let mut out: Vec<u8> = Vec::new();
+        let choice = read_confirmation_choice(
+            scripted(vec![
+                Ok(Some("x\n")),
+                Err(io::ErrorKind::Interrupted),
+            ]),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(choice, ConfirmChoice::Abort);
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text.matches(CONFIRM_PROMPT).count(), 2, "{}", text);
+    }
+
+    #[test]
+    fn confirmation_returns_other_read_errors_to_the_caller() {
+        let mut out: Vec<u8> = Vec::new();
+        let err = read_confirmation_choice(
+            scripted(vec![Err(io::ErrorKind::BrokenPipe)]),
+            &mut out,
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+    }
 }
